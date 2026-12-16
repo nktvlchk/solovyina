@@ -83,6 +83,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(review.on_review_callback, pattern=r"^rv:"))
     app.add_handler(CallbackQueryHandler(review.on_remember_callback, pattern=r"^mem:"))
     app.add_handler(CallbackQueryHandler(practice.on_practice_callback, pattern=r"^pr:"))
+    app.add_handler(CallbackQueryHandler(ingest.on_forward_callback, pattern=r"^lsn:"))
 
     app.add_handler(MessageHandler(PRIVATE & filters.PHOTO, picture.on_photo))
     app.add_handler(MessageHandler(PRIVATE & filters.Document.ALL, ingest.on_private_document))

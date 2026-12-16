@@ -115,9 +115,20 @@ code.
 
 ### Lessons from the class chat
 
+The simplest way in, with no extra rights in the class chat: **forward the
+homework message to the bot** in a private chat. A forward of the teacher's own
+message (their id in `TEACHER_IDS`, and Telegram shows who sent it) goes into
+the deck at once. Any other forward — including one whose sender is hidden by
+Telegram's forwarding privacy — gets a question with two buttons, «📚 У деку»
+and «🔁 Перекласти» (or «Ні» for a photo), so a text forwarded just for
+translation never ends up in the class deck. Photos of an album are collected
+under one question and added as one batch. The waiting forward is kept in
+memory only, for 15 minutes. Only `ADMIN_IDS` users get this; for everyone
+else a forward is translated as before.
+
 When `GITHUB_TOKEN` and `DECK_GIST_ID` are set on the **bot** service (not only
-on the drip worker), an admin can send `/learn` plus the lesson text, a photo,
-or a PDF in a private chat. The model drafts cards, the code checks them
+on the drip worker), an admin can also send `/learn` plus the lesson text, a
+photo, or a PDF in a private chat. The model drafts cards, the code checks them
 (Ukrainian only, a vocabulary card has one to five items, ids and emoji are
 added by the code) and appends them to the gist with their own dates, from
 tomorrow, at most two new cards a day (an undated card still in the queue
@@ -137,12 +148,13 @@ Telegram never gives a bot the chat history: it sees only messages posted after
 it has access. For homework that is already in the chat, forward it to the bot
 in a private chat after `/learn`.
 
-Telegram only delivers ordinary group messages to a bot that is an admin of
-the group, or whose privacy mode is disabled in BotFather (`/setprivacy`).
-Without that, the teacher can post and the bot will not see it.
+This automatic path needs the bot to see the chat: Telegram only delivers
+ordinary group messages to a bot that is an admin of the group, or whose
+privacy mode is disabled in BotFather (`/setprivacy`, then the bot has to be
+removed and added again). Without that, forward the homework instead.
 
 Set `DRIP_START` and `DRIP_TZ` on the bot service to the same values as the
-drip worker. The token needs the GitHub **gist** scope only. The lesson text
+drip worker (`DRIP_CHAT_ID` is needed only for the automatic path). The token needs the GitHub **gist** scope only. The lesson text
 is not stored; SQLite keeps the ids of the last batch so undo can find them.
 
 ## Build note

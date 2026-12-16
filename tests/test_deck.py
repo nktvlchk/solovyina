@@ -445,3 +445,84 @@ def _dump(svc) -> str:
         rows = svc.db.query(f"SELECT * FROM {table['name']}")
         parts.append(str([dict(row) for row in rows]))
     return "\n".join(parts)
+
+
+def _forward(update, sender_id=None, group=None):
+    sender = SimpleNamespace(id=sender_id) if sender_id is not None else None
+    update.effective_message.forward_origin = SimpleNamespace(sender_user=sender)
+    update.effective_message.media_group_id = group
+    update.effective_chat = SimpleNamespace(id=5, type="private")
+    return update
+
+
+async def test_forwarded_teacher_message_goes_straight_into_the_deck(make_services):
+    svc, llm, memory = _services(make_services)
+    ctx = make_context(svc)
+    update = _forward(make_update(LESSON_TEXT, user_id=5), sender_id=7)
+    await translation.on_text(update, ctx)
+    assert llm.calls == ["lesson"] and memory.writes == 1
+    reply = update.effective_message.sent[-1]["text"]
+    assert "R02" in reply and "Вийдуть у чат як нові" in reply
+    assert ingest.FORWARD_KEY not in ctx.user_data
+
+
+async def test_other_forward_asks_first_and_can_still_be_translated(make_services):
+    svc, llm, memory = _services(make_services)
+    ctx = make_context(svc)
+    hidden = _forward(make_update(LESSON_TEXT, user_id=5))  # sender hidden by Telegram
+    await translation.on_text(hidden, ctx)
+    assert memory.writes == 0 and llm.calls == []
+    question = hidden.effective_message.sent[-1]
+    assert "домашка" in question["text"]
+    buttons = [b.callback_data for b in question["reply_markup"].inline_keyboard[0]]
+    assert buttons == ["lsn:add", "lsn:no"]
+
+    press = make_update(user_id=5, callback="lsn:add")
+    await ingest.on_forward_callback(press, ctx)
+    assert memory.writes == 1 and llm.calls == ["lesson"]
+    assert "R02" in press.effective_message.sent[-1]["text"]
+
+    await translation.on_text(_forward(make_update("Сьогодні гарна погода", user_id=5)), ctx)
+    no = make_update(user_id=5, callback="lsn:no")
+    await ingest.on_forward_callback(no, ctx)
+    assert memory.writes == 1 and "lesson" not in llm.calls[1:]
+    assert no.callback_query.edited_text == ["🔁 Перекладаю."]
+
+
+async def test_forward_question_expires_and_non_admin_forwards_are_translated(make_services):
+    svc, _llm, memory = _services(make_services)
+    ctx = make_context(svc)
+    await translation.on_text(_forward(make_update(LESSON_TEXT, user_id=5)), ctx)
+    ctx.user_data[ingest.FORWARD_KEY]["at"] -= ingest.FORWARD_TTL_SECONDS + 1
+    late = make_update(user_id=5, callback="lsn:add")
+    await ingest.on_forward_callback(late, ctx)
+    assert memory.writes == 0 and "ще раз" in late.callback_query.edited_text[-1]
+
+    stranger = _forward(make_update("Сьогодні гарна погода", user_id=1), sender_id=7)
+    assert await ingest.on_forward(stranger, make_context(svc)) is False
+
+
+async def test_forwarded_album_pages_become_one_batch(make_services):
+    svc, llm, memory = _services(make_services)
+    ctx = make_context(svc)
+    pages = []
+    for _ in range(2):
+        page = _forward(make_update("", user_id=5), group="album-1")
+        page.effective_message.photo = [FakeFile(b"img")]
+        page.effective_message.caption = None
+        pages.append(page)
+        assert await ingest.on_forward(page, ctx) is True
+    assert len(pages[0].effective_message.sent) == 1  # one question for the album
+    assert "2 фото" in pages[0].effective_message.edited[-1]
+    assert len(ctx.user_data[ingest.FORWARD_KEY]["items"]) == 2
+    press = make_update(user_id=5, callback="lsn:add")
+    await ingest.on_forward_callback(press, ctx)
+    assert llm.calls == ["lesson-media", "lesson-media"]
+    assert memory.writes == 1  # both pages in one gist update, one undo batch
+
+
+async def test_forwards_are_translated_as_before_when_the_deck_is_off(make_services):
+    svc = make_services(llm=FakeLLM(lesson=LESSON), ANTHROPIC_API_KEY="k", ADMIN_IDS="5", TEACHER_IDS="7")
+    assert svc.deck is None
+    update = _forward(make_update(LESSON_TEXT, user_id=5), sender_id=7)
+    assert await ingest.on_forward(update, make_context(svc)) is False

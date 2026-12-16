@@ -58,7 +58,7 @@ did I get wrong".
 | Practice (`/practice`, `/progress`) | Up to five typed answers from cards that are due, ordered toward frequent error types. The log stores only right/wrong |
 | "Поясни слово" (`/explain`) | Ukrainian dictionary-style definition of a word or short expression, with part of speech, stress, example and synonyms; never a Russian translation |
 | Photo in a private chat | Claude reads one image and explains the Ukrainian words on it. The file and caption are not stored |
-| Class deck (`/learn`, teacher posts) | A word or a rule the teacher posts is added to the private gist on its own, dated from tomorrow, so `drip.py` sends it as new the next day. Other chat is ignored, and duplicates are skipped. The bot does not reply in the class chat |
+| Class deck (forward, `/learn`, teacher posts) | An admin forwards the homework to the bot (the teacher's own message goes in at once, anything else asks first), or the teacher's post is picked up in the class chat if the bot can see it. Words and rules become cards in the private gist, dated from tomorrow, so `drip.py` sends them as new the next day. Other chat is ignored, and duplicates are skipped. The bot does not reply in the class chat |
 | Audio | gTTS, **only on button press**, generated in memory (no temp files); speech synthesis, not pronunciation assessment |
 | Direction | auto-detection is only a hint; `unknown` → the bot asks; `/direction` pins it |
 | Privacy | `/privacy`, `/delete_my_data`, retention, no names/usernames/message history |

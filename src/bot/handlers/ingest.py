@@ -1,15 +1,25 @@
-"""Add lesson cards when the teacher posts in the class chat.
+"""Add lesson cards from the class chat.
 
-The class chat itself gets no reply. A short notice goes to the admins in
-private. /learn does the same thing from a private chat with an admin.
-Nothing from the lesson is stored except the ids of the last batch.
+Three ways in, all ending in the same private gist:
+
+* An admin forwards a message from the class chat to the bot. A forward of
+  the teacher's own message (TEACHER_IDS, when Telegram shows the sender)
+  goes straight into the deck; any other forward gets a question with two
+  buttons, so a text forwarded only for translation never reaches the class.
+* /learn in a private chat: the text after it, or the next message.
+* The teacher posts in the class chat, if the bot can see that chat (group
+  admin, or privacy mode off). The class chat itself gets no reply.
+
+Nothing from the lesson is stored except the ids of the last batch. A
+forward waiting for an answer is kept only in memory, for 15 minutes.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
@@ -21,6 +31,9 @@ from bot.services.lesson_cards import LessonUnavailable, looks_like_lesson, requ
 logger = logging.getLogger(__name__)
 
 LEARN_KEY = "learn"
+FORWARD_KEY = "lesson_forward"
+FORWARD_TTL_SECONDS = 15 * 60
+_MAX_PHOTOS = 6  # pages of one forwarded album
 _MAX_BYTES = 4_000_000
 
 _TELL = {
@@ -33,7 +46,10 @@ _TELL = {
     "known": "Це вже є в деці. Нічого не додавав.",
     "download": "Не вдалося завантажити файл. Деку не змінював.",
     "big": "Файл завеликий. Деку не змінював.",
+    "expired": "Минуло забагато часу. Перешліть повідомлення ще раз.",
 }
+_ASK = "📚 Це домашка? Додати в колоду уроків — картки підуть у класовий чат з завтрашнього дня."
+_ASK_ALBUM = "📚 Це домашка ({count} фото)? Додати в колоду уроків?"
 
 
 def _cards_word(count: int) -> str:
@@ -118,11 +134,29 @@ async def _from_model(
     media_type: str = "",
     caption: str = "",
 ) -> None:
+    drafts = await _drafts(
+        update, context, private=private, text=text, data=data, media_type=media_type, caption=caption
+    )
+    if drafts:
+        await _publish(update, context, drafts, private=private)
+
+
+async def _drafts(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    *,
+    private: bool,
+    text: str = "",
+    data: bytes = b"",
+    media_type: str = "",
+    caption: str = "",
+):
+    """Cards drafted from one lesson, or None after telling why there are none."""
     svc = services(context)
     if svc.deck is None:
         if private:
             await _tell(update, context, _TELL["disabled"], private=True)
-        return
+        return None
     try:
         drafts = await request_drafts(
             svc.translation.llm,
@@ -137,12 +171,12 @@ async def _from_model(
     except LessonUnavailable as exc:
         track(update, context, "deck", ok=False, detail="unavailable" if exc.reason != "parse" else "error")
         await _tell(update, context, _TELL.get(exc.reason, _TELL["provider"]), private=private)
-        return
+        return None
     if not drafts:
         if private:
             await _tell(update, context, _TELL["nothing"], private=True)
-        return
-    await _publish(update, context, drafts, private=private)
+        return None
+    return drafts
 
 
 async def ingest_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
@@ -157,22 +191,154 @@ async def ingest_private_photo(update: Update, context: ContextTypes.DEFAULT_TYP
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
         return
     message = update.effective_message
-    photo = message.photo[-1]
-    try:
-        data = await _download(photo)
-    except TelegramError as exc:
-        logger.warning("lesson photo failed: %s", type(exc).__name__)
-        await message.reply_text(_TELL["download"])
-        return
-    if data is None:
-        await message.reply_text(_TELL["big"])
-        return
     caption = " ".join((message.caption or "").split())[:300]
-    await _from_model(update, context, private=True, data=data, media_type="image/jpeg", caption=caption)
+    await _learn_items(update, context, [_Item(photo=message.photo[-1], caption=caption)])
+
+
+# ------------------------------------------------------------- forwards
+
+
+class _Item:
+    """One forwarded piece of a lesson: text, a photo or a PDF (Telegram objects, in memory only)."""
+
+    def __init__(self, text: str = "", photo=None, document=None, caption: str = ""):
+        self.text, self.photo, self.document, self.caption = text, photo, document, caption
+
+
+def _caption(message) -> str:
+    return " ".join((getattr(message, "caption", None) or "").split())[:300]
+
+
+def _forward_item(message) -> _Item | None:
+    photos = getattr(message, "photo", None)
+    if photos:
+        return _Item(photo=photos[-1], caption=_caption(message))
+    document = getattr(message, "document", None)
+    if document is not None:
+        if getattr(document, "mime_type", "") != "application/pdf":
+            return None
+        return _Item(document=document, caption=_caption(message))
+    text = (getattr(message, "text", None) or "").strip()
+    return _Item(text=text[:8000]) if text else None
+
+
+def forward_sender(message) -> tuple[bool, int | None]:
+    """(is it a forward, the original sender's id when Telegram shows it)."""
+    origin = getattr(message, "forward_origin", None)
+    if origin is None:
+        return False, None
+    sender = getattr(origin, "sender_user", None)
+    return True, getattr(sender, "id", None)
+
+
+def _ask_markup(item: _Item) -> InlineKeyboardMarkup:
+    other = "🔁 Перекласти" if item.text else "Ні"
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("📚 У деку", callback_data="lsn:add"),
+                InlineKeyboardButton(other, callback_data="lsn:no"),
+            ]
+        ]
+    )
+
+
+async def on_forward(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """A message an admin forwards in a private chat. True when it was taken here.
+
+    With the deck feature off, or from a non-admin, forwards behave as before
+    (translation, photo explanation).
+    """
+    message = update.effective_message
+    is_forward, sender_id = forward_sender(message)
+    if not is_forward or not has_real_user(update) or not is_admin(context, user_id(update)):
+        return False
+    svc = services(context)
+    if svc.deck is None:
+        return False
+    item = _forward_item(message)
+    if item is None:
+        return False
+    group = getattr(message, "media_group_id", None)
+    if sender_id is not None and sender_id in svc.settings.teacher_ids:
+        # The teacher's own words: no question. Album pages arrive one by one
+        # and each is added on its own.
+        await _learn_items(update, context, [item])
+        return True
+
+    pending = context.user_data.get(FORWARD_KEY)
+    fresh = isinstance(pending, dict) and time.time() - pending.get("at", 0) <= FORWARD_TTL_SECONDS
+    if group and fresh and pending.get("group") == group:
+        if len(pending["items"]) < _MAX_PHOTOS:
+            pending["items"].append(item)
+            await pending["question"].edit_text(
+                _ASK_ALBUM.format(count=len(pending["items"])), reply_markup=_ask_markup(item)
+            )
+        return True
+    question = await message.reply_text(_ASK, reply_markup=_ask_markup(item))
+    context.user_data[FORWARD_KEY] = {
+        "at": time.time(),
+        "group": group,
+        "items": [item],
+        "question": question,
+    }
+    return True
+
+
+async def on_forward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """lsn:add puts the waiting forward into the deck; lsn:no translates it or lets it go."""
+    query = update.callback_query
+    await query.answer()
+    if not is_admin(context, user_id(update)):
+        return
+    pending = context.user_data.pop(FORWARD_KEY, None)
+    if not isinstance(pending, dict) or time.time() - pending.get("at", 0) > FORWARD_TTL_SECONDS:
+        await query.edit_message_text(_TELL["expired"])
+        return
+    items = pending["items"]
+    if query.data == "lsn:add":
+        await query.edit_message_text("📚 Додаю в деку…")
+        await _learn_items(update, context, items)
+        return
+    if items and items[0].text:
+        await query.edit_message_text("🔁 Перекладаю.")
+        from bot.handlers.translation import translate_text
+
+        await translate_text(update, context, items[0].text)
+        return
+    await query.edit_message_text("Добре, не додаю.")
+
+
+async def _learn_items(update: Update, context: ContextTypes.DEFAULT_TYPE, items: list[_Item]) -> None:
+    """Draft every piece, then publish them as one batch, so /deck_undo removes them together."""
+    collected = []
+    for item in items:
+        if item.text:
+            drafts = await _drafts(update, context, private=True, text=item.text)
+        else:
+            source = item.photo if item.photo is not None else item.document
+            media_type = "image/jpeg" if item.photo is not None else "application/pdf"
+            try:
+                data = await _download(source)
+            except TelegramError as exc:
+                logger.warning("lesson file failed: %s", type(exc).__name__)
+                await _tell(update, context, _TELL["download"], private=True)
+                continue
+            if data is None:
+                await _tell(update, context, _TELL["big"], private=True)
+                continue
+            drafts = await _drafts(
+                update, context, private=True, data=data, media_type=media_type, caption=item.caption
+            )
+        if drafts:
+            collected.extend(drafts)
+    if collected:
+        await _publish(update, context, tuple(collected), private=True)
 
 
 async def on_private_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.user_data.pop(LEARN_KEY, None):
+        await on_forward(update, context)
         return
     message = update.effective_message
     document = getattr(message, "document", None) if message is not None else None
