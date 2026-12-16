@@ -16,7 +16,7 @@ def config(**env):
 
 def test_markdown_deck_parsing():
     cards = drip.parse_deck(EXAMPLE.read_text(encoding="utf-8"))
-    assert [c.id for c in cards] == ["R01", "V01"]
+    assert [c.id for c in cards] == ["R01", "V01", "V02"]
     assert cards[0].text.startswith("🧠 R01 · Кличний")
     assert "<!--" not in cards[1].text
 
@@ -55,7 +55,7 @@ def test_url_deck_and_fallback_to_last_good_copy():
     source = drip.DeckSource(config(DRIP_DECK_URL="https://example.invalid/deck.md"), fetch=fetch)
     first = source.load()
     second = source.load()  # download fails, previous copy is reused
-    assert first == second and len(first) == 2
+    assert first == second and len(first) == 3
 
 
 def test_schedule_and_repeats():
@@ -130,3 +130,44 @@ def test_mixed_and_broken_id_comments():
         drip.parse_deck(
             "<!-- CARDS_START -->\n---\n<!-- R01 -->\n🧠 A\n---\n<!-- R01 -->\n🧠 B\n<!-- CARDS_END -->"
         )
+
+
+def test_dated_cards_go_out_on_their_day_and_do_not_shift_the_queue():
+    start = date(2026, 10, 8)
+    deck = (
+        "<!-- CARDS_START -->\n---\n<!-- R01 -->\n🧠 A\n"
+        "---\n<!-- V09 2026-12-17 -->\n📚 Медицина\n\n1. лі́кар — той, хто лікує\n"
+        "---\n<!-- V01 -->\n📚 B\n<!-- CARDS_END -->"
+    )
+    cards = drip.parse_deck(deck)
+    assert [c.first_day for c in cards] == [None, date(2026, 12, 17), None]
+    assert "2026" not in cards[1].text and "<!--" not in cards[1].text
+    assert drip.first_days(cards, start) == [0, 70, 1]  # V01 keeps day 1
+    assert [(c.id, o) for c, o in drip.due_cards(cards, 70, start)] == [("V09", 0)]
+    assert [(c.id, o) for c, o in drip.due_cards(cards, 74, start)] == [("V09", 4)]
+    with pytest.raises(ValueError):
+        drip.due_cards(cards, 70)  # dated cards need the start date
+    with pytest.raises(ValueError):
+        drip.parse_deck("<!-- CARDS_START -->\n---\n<!-- V1 2026-13-40 -->\n📚 X\n<!-- CARDS_END -->")
+
+
+def test_every_new_card_goes_out_and_reviews_fill_the_rest():
+    start = date(2026, 10, 8)
+    day = date(2026, 12, 17)
+    old = [drip.Card(f"R{i}", f"old {i}") for i in range(80)]
+    homework = [drip.Card(f"V{i}", f"new {i}", first_day=day) for i in range(4)]
+    picked = drip.due_cards(old + homework, (day - start).days, start)
+    assert [c.id for c, o in picked if o == 0] == ["R70", "V0", "V1", "V2", "V3"]
+    assert len(picked) == 5  # no room left for reviews
+    picked = drip.due_cards(old + homework[:1], (day - start).days, start)
+    assert [(c.id, o) for c, o in picked] == [("R70", 0), ("V0", 0), ("R25", 45)]
+
+
+def test_revision_pinned_gist_url_is_unpinned():
+    pinned = "https://gist.githubusercontent.com/nk/0a1b2c3d4e5f60718293/raw/" + "a" * 40 + "/deck.md"
+    latest = "https://gist.githubusercontent.com/nk/0a1b2c3d4e5f60718293/raw/deck.md"
+    assert drip.unpin_gist_url(pinned) == latest
+    assert drip.unpin_gist_url(latest) == latest
+    assert config(DRIP_DECK_URL=pinned).deck_url == latest
+    other = "https://example.com/raw/" + "a" * 40 + "/deck.md"
+    assert drip.unpin_gist_url(other) == other  # only gist links are touched

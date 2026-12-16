@@ -72,8 +72,9 @@ bot token or API key is replaced with `[REDACTED]`. Do not set
 
 A separate, stdlib-only process that posts study cards to a class chat **once a
 day** — one message, at a time drawn at random inside a daily window
-(`08:00-20:00` by default). The message carries the day's new card plus
-whatever is due for repetition (after 4, 10, 21 and 45 days), up to three cards.
+(`08:00-20:00` by default). The message carries every card that goes out as
+new that day, plus reviews (after 4, 10, 21 and 45 days) up to three cards in
+total.
 
 The time of day is derived from the date, not from `random()`: every process
 agrees on it, so a restart or a redeploy can neither move the send nor repeat
@@ -92,12 +93,57 @@ Railway setup: a second service from this repository with
   warning if it is still set.
 
 The deck is re-downloaded before every send, so editing the gist updates the
-cards without a redeploy. Cards are scheduled by their position: card *i* is
-introduced `i` days after `DRIP_START`, so append new cards to the end and the
-existing schedule does not shift. Moving `DRIP_START` back by *n* days is how
-you skip the first *n* cards — useful after a change of cadence, to carry on
-where the previous schedule had got to instead of starting the deck again. The chat ID is
-configuration, never code.
+cards without a redeploy. The gist *Raw* button gives a link pinned to one
+revision (`.../raw/<sha>/deck.md`), which would keep serving the old file;
+drip.py drops the `<sha>/` part on its own and logs a warning, so it always
+reads the latest revision.
+
+A card's first day comes from one of two places:
+
+- **Its own date** in the id comment: `<!-- V31 2026-12-17 -->`. The bot
+  writes this for cards from the class chat. Use it by hand too when you add
+  homework: the card goes out as new on that date however long the deck is.
+- **Its place in the queue**, for cards without a date: the *i*-th undated card
+  is introduced `i` days after `DRIP_START`. Dated cards are not counted, so
+  they never move the queue. Moving `DRIP_START` back by *n* days skips the
+  first *n* undated cards.
+
+Before dates existed, a card appended to a deck shorter than the number of days
+since `DRIP_START` landed on a day that had already passed: it never went out as
+new and only old reviews reached the chat. The chat ID is configuration, never
+code.
+
+### Lessons from the class chat
+
+When `GITHUB_TOKEN` and `DECK_GIST_ID` are set on the **bot** service (not only
+on the drip worker), an admin can send `/learn` plus the lesson text, a photo,
+or a PDF in a private chat. The model drafts cards, the code checks them
+(Ukrainian only, a vocabulary card has one to five items, ids and emoji are
+added by the code) and appends them to the gist with their own dates, from
+tomorrow, at most two new cards a day (an undated card still in the queue
+takes one of the two). Nothing already in the deck moves. If the draft is
+unusable, the gist is left untouched.
+
+The same thing happens on its own when a user listed in `TEACHER_IDS` posts in
+`DRIP_CHAT_ID`. Only a word, a short word list, or a rule becomes cards.
+Greetings and ordinary chat are ignored, and a word or rule already in the
+deck is not added again. A vocabulary card holds one to five words, never
+padded. The bot does not answer in the class chat. It sends a short note to
+each `ADMIN_IDS` user only when cards were actually added.
+`/deck` shows the current day, how many undated cards are still waiting, the
+next free day and the last batch. `/deck_undo` removes that batch.
+
+Telegram never gives a bot the chat history: it sees only messages posted after
+it has access. For homework that is already in the chat, forward it to the bot
+in a private chat after `/learn`.
+
+Telegram only delivers ordinary group messages to a bot that is an admin of
+the group, or whose privacy mode is disabled in BotFather (`/setprivacy`).
+Without that, the teacher can post and the bot will not see it.
+
+Set `DRIP_START` and `DRIP_TZ` on the bot service to the same values as the
+drip worker. The token needs the GitHub **gist** scope only. The lesson text
+is not stored; SQLite keeps the ids of the last batch so undo can find them.
 
 ## Build note
 
