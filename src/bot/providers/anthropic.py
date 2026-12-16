@@ -212,7 +212,7 @@ class AnthropicProvider:
         return await self._ask(IMAGE_SYSTEM, content, max_tokens=1400)
 
     async def lesson_cards(self, text: str) -> str:
-        return await self._ask(LESSON_SYSTEM, f"<lesson>\n{text}\n</lesson>", max_tokens=2500)
+        return await self._ask(LESSON_SYSTEM, f"<lesson>\n{text}\n</lesson>", max_tokens=4096)
 
     async def lesson_media(self, data: bytes, media_type: str, caption: str = "") -> str:
         if media_type not in _LESSON_MEDIA or not data:
@@ -232,7 +232,7 @@ class AnthropicProvider:
             },
             {"type": "text", "text": note},
         ]
-        return await self._ask(LESSON_SYSTEM, content, max_tokens=2500)
+        return await self._ask(LESSON_SYSTEM, content, max_tokens=4096)
 
     async def check(self, text: str) -> str:
         return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200)

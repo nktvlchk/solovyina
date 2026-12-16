@@ -114,23 +114,41 @@ def test_parse_lesson_accepts_a_rule_and_five_words():
     assert len(drafts[1].items) == 5
 
 
-def test_parse_lesson_rejects_russian_bad_counts_and_half_examples():
+def test_parse_lesson_drops_bad_cards_splits_long_ones_and_rejects_only_when_nothing_is_left():
+    # A card with Russian letters is dropped; the rest of the lesson stays.
     russian = LESSON.replace("завжди", "обычно")
+    assert [type(d).__name__ for d in parse_lesson(russian)] == ["RuleDraft"]
+    # Nothing usable at all: rejected, so the deck is not touched.
+    only_russian = json.loads(russian)
+    only_russian["cards"] = [only_russian["cards"][1]]
     with pytest.raises(LessonRejected):
-        parse_lesson(russian)
+        parse_lesson(json.dumps(only_russian, ensure_ascii=False))
     one = json.loads(LESSON)
     one["cards"] = [one["cards"][1]]
     one["cards"][0]["items"] = one["cards"][0]["items"][:1]
     assert len(parse_lesson(json.dumps(one, ensure_ascii=False))[0].items) == 1
-    too_many = json.loads(LESSON)
-    too_many["cards"][1]["items"] = too_many["cards"][1]["items"] + [{"word": "рідко", "note": "нечасто"}]
-    with pytest.raises(LessonRejected):
-        parse_lesson(json.dumps(too_many, ensure_ascii=False))
+    # Seven words in one card: split into 5 + 2, titles numbered.
+    long = json.loads(LESSON)
+    long["cards"][1]["items"] += [
+        {"word": "рідко", "note": "нечасто"},
+        {"word": "щодня", "note": "кожного дня"},
+    ]
+    vocab = [d for d in parse_lesson(json.dumps(long, ensure_ascii=False)) if hasattr(d, "items")]
+    assert [len(d.items) for d in vocab] == [5, 2] and vocab[1].title == "Частота — 2"
+    # Half an example pair is dropped, the rule is kept.
     half = json.loads(LESSON)
     half["cards"][0]["right"] = ""
-    with pytest.raises(LessonRejected):
-        parse_lesson(json.dumps(half, ensure_ascii=False))
+    rule = parse_lesson(json.dumps(half, ensure_ascii=False))[0]
+    assert (rule.wrong, rule.right) == ("", "")
+    # A tag with an apostrophe is fine; an unusable tag is dropped, not fatal.
+    tags = json.loads(LESSON)
+    tags["cards"][0]["tag"] = "здоров’я"
+    tags["cards"][1]["tag"] = "Health!!"
+    first, second = parse_lesson(json.dumps(tags, ensure_ascii=False))
+    assert first.tag == "здоров’я" and second.tag == ""
     assert parse_lesson('{"cards": []}') == ()
+    many = {"cards": [{"type": "rule", "title": f"Правило {i}", "body": "текст"} for i in range(20)]}
+    assert len(parse_lesson(json.dumps(many, ensure_ascii=False))) == 12
 
 
 def _queue(size: int) -> list:
