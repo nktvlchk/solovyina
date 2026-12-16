@@ -16,6 +16,7 @@ forward waiting for an answer is kept only in memory, for 15 minutes.
 
 from __future__ import annotations
 
+import html
 import logging
 import time
 
@@ -416,7 +417,8 @@ async def cmd_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     ids = command_text(update).replace(",", " ").split()
     if not ids:
         await update.effective_message.reply_text(
-            "Напишіть номери карток, які треба повторити, наприклад: /repeat R14 R22 V07. "
+            "Напишіть номери карток або теги, які треба повторити, наприклад: "
+            "/repeat R14 R22 або /repeat #відмінки #складне. "
             "Вони підуть у чат урозбивку, по одній на день розсилки."
         )
         return
@@ -429,9 +431,15 @@ async def cmd_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     lines = []
     if added is not None:
         lines.append(_ready(len(added.ids), added.ids, added.first_day, added.last_day))
+        lines += [
+            f"{day.strftime('%d.%m')} · {source} · {title}"
+            for _new, source, title, day in sorted(getattr(editor, "last_repeat", []), key=lambda row: row[3])
+        ]
     if missing:
         lines.append("Немає в деці: " + ", ".join(missing) + ".")
-    await update.effective_message.reply_text("\n".join(lines) or "Нічого не додав.")
+    await reply_html(
+        update.effective_message, html.escape("\n".join(lines) or "Нічого не додав.", quote=False)
+    )
 
 
 async def cmd_deck_undo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

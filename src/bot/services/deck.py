@@ -91,6 +91,15 @@ def replace_cards(document: str, cards) -> str:
     return f"{head}{start}\n\n{body}\n\n{end}{tail}"
 
 
+def _hashtags(text: str) -> set[str]:
+    return {word.lower().rstrip(".,;:") for word in text.split() if word.startswith("#")}
+
+
+def _title(text: str) -> str:
+    line = _without_repeat_mark(text).strip().splitlines()[0] if text.strip() else ""
+    return line.lstrip("🧠📚 ").strip()
+
+
 def _without_repeat_mark(text: str) -> str:
     mark = "🔁 Повторюємо складне\n"
     return text[len(mark) :] if text.startswith(mark) else text
@@ -178,6 +187,7 @@ class DeckEditor:
         self.start = start
         self.tz = tz
         self.days = frozenset(days)
+        self.last_repeat: list = []  # (new id, source id, title, day) of the last /repeat
         self._lock = asyncio.Lock()
 
     async def add(self, drafts: tuple[Draft, ...], *, today: date | None = None) -> Added | None:
@@ -205,15 +215,31 @@ class DeckEditor:
     async def repeat(
         self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle
     ) -> tuple[Added | None, list[str]]:
-        """Copy cards that already went out into the deck again, shuffled, one
-        a send day from tomorrow. Returns (what was added, ids not found)."""
+        """Copy cards into the deck again as repeats, shuffled, one a send day
+        from tomorrow. `ids` holds card ids (R14) and/or hashtags (#відмінки):
+        a hashtag picks every card that carries it, except earlier repeats.
+        Returns (what was added, ids or tags not found)."""
         async with self._lock:
             document = await self.store.read()
             cards = load_cards(document)
             by_id = {card.id: card for card in cards}
-            wanted = list(dict.fromkeys(card_id.strip().upper() for card_id in ids if card_id.strip()))
-            missing = [card_id for card_id in wanted if card_id not in by_id]
-            found = [by_id[card_id] for card_id in wanted if card_id in by_id]
+            picked: dict[str, object] = {}
+            missing = []
+            for token in (raw.strip() for raw in ids):
+                if not token:
+                    continue
+                if token.startswith("#"):
+                    tag = token.lower()
+                    hits = [c for c in cards if not is_repeat(c) and tag in _hashtags(c.text)]
+                    if not hits:
+                        missing.append(token)
+                    for card in hits:
+                        picked.setdefault(card.id, card)
+                elif token.upper() in by_id:
+                    picked.setdefault(token.upper(), by_id[token.upper()])
+                else:
+                    missing.append(token.upper())
+            found = list(picked.values())
             if not found:
                 return None, missing
             shuffle(found)
@@ -236,6 +262,10 @@ class DeckEditor:
             await self.store.write(replace_cards(document, updated))
             added_ids = tuple(card.id for card in fresh)
             self.batches.set(list(added_ids))
+            self.last_repeat = [
+                (new.id, old.id, _title(old.text), new.first_day)
+                for new, old in zip(fresh, found, strict=True)
+            ]
             return Added(added_ids, days[0], days[-1], len(updated)), missing
 
     async def undo(self) -> tuple[str, ...]:

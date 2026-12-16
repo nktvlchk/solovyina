@@ -587,3 +587,20 @@ async def test_repeat_command_is_admin_only_and_explains_itself(make_services):
     await ingest.cmd_repeat(ok, make_context(svc))
     reply = ok.effective_message.sent[-1]["text"]
     assert "P01" in reply and "Немає в деці: V02" in reply and memory.writes == 1
+
+
+async def test_repeat_by_hashtag_takes_every_matching_card_and_lists_them(make_services):
+    svc, _llm, memory = _services(make_services)
+    tagged = DECK.replace("текст першої картки", "текст першої картки\n\n#правило #відмінки #складне")
+    memory.text = tagged
+    added, missing = await svc.deck.repeat(
+        ["#відмінки", "#складне", "#немає"], today=date(2026, 12, 16), shuffle=lambda x: None
+    )
+    assert added.ids == ("P01",) and missing == ["#немає"]  # R01 picked once for both tags
+    assert svc.deck.last_repeat[0][1:3] == ("R01", "Перше")
+    # Repeats are never picked again by a tag.
+    again, _ = await svc.deck.repeat(["#відмінки"], today=date(2026, 12, 16))
+    assert again.ids == ("P02",)
+    ok = make_update("/repeat #відмінки", user_id=5)
+    await ingest.cmd_repeat(ok, make_context(svc))
+    assert "R01 · Перше" in ok.effective_message.sent[-1]["text"]
