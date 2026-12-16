@@ -158,6 +158,8 @@ ordinary group messages to a bot that is an admin of the group, or whose
 privacy mode is disabled in BotFather (`/setprivacy`, then the bot has to be
 removed and added again). Without that, forward the homework instead.
 
+If only one of `GITHUB_TOKEN` and `DECK_GIST_ID` is set, the bot starts anyway with the deck feature off and logs a warning.
+
 Set `DRIP_START` and `DRIP_TZ` on the bot service to the same values as the
 drip worker (`DRIP_CHAT_ID` is needed only for the automatic path). The token needs the GitHub **gist** scope only. The lesson text
 is not stored; SQLite keeps the ids of the last batch so undo can find them.

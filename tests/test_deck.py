@@ -242,8 +242,10 @@ def test_deck_settings_are_optional_and_paired():
     assert make_settings().teacher_ids == frozenset()
     ready = make_settings(GITHUB_TOKEN="test-token", DECK_GIST_ID="ab" * 16, TEACHER_IDS="7, 8")
     assert ready.teacher_ids == {7, 8}
-    with pytest.raises(ConfigError):
-        make_settings(GITHUB_TOKEN="test-token")
+    # Only one half set: the bot still starts, with the deck feature off.
+    half = make_settings(DECK_GIST_ID="ab" * 16)
+    assert half.github_token is None and half.deck_gist_id == ""
+    assert make_settings(GITHUB_TOKEN="test-token").github_token is None
     with pytest.raises(ConfigError):
         make_settings(GITHUB_TOKEN="test-token", DECK_GIST_ID="not a gist")
     with pytest.raises(ConfigError):

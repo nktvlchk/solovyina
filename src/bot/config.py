@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from dataclasses import dataclass, field
@@ -166,7 +167,11 @@ class Settings:
         github_token = (env.get("GITHUB_TOKEN") or "").strip() or None
         deck_gist_id = _gist_id(env.get("DECK_GIST_ID"))
         if bool(github_token) != bool(deck_gist_id):
-            raise ConfigError("GITHUB_TOKEN and DECK_GIST_ID must both be set, or both left empty")
+            # Half-configured deck: keep the bot running and leave the feature off.
+            logging.getLogger(__name__).warning(
+                "class deck is off: set both GITHUB_TOKEN and DECK_GIST_ID (only one of them is set)"
+            )
+            github_token, deck_gist_id = None, ""
 
         return cls(
             telegram_bot_token=token,
