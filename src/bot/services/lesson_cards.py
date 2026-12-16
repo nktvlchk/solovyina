@@ -7,6 +7,7 @@ A failed check produces no cards. Callers must not write the deck in that case.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 
@@ -14,7 +15,7 @@ from bot.providers.base import ProviderError
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 _RUSSIAN_ONLY = set("ыэёъ")
-_TAG_RE = re.compile(r"^[а-яіїєґ0-9-]{1,24}$")
+_TAG_RE = re.compile(r"^[а-яіїєґ0-9'’-]{1,24}$")
 _ID_RE = re.compile(r"^([RV])(\d+)$")
 
 MAX_CARDS = 12
@@ -129,23 +130,57 @@ def _short(value: object, limit: int) -> str:
 
 
 def _tag(value: object) -> str:
+    """One hashtag word. Anything unusable becomes no tag rather than a rejected lesson."""
     raw = str(value or "").strip().lstrip("#").split()
     if not raw:
         return ""
-    tag = raw[0].lower().replace("_", "-")
-    if not _TAG_RE.fullmatch(tag):
-        raise LessonRejected("bad tag")
-    return tag
+    tag = raw[0].lower().replace("_", "-").strip(".,;:")
+    return tag if _TAG_RE.fullmatch(tag) else ""
 
 
 def _pair(wrong: object, right: object) -> tuple[str, str]:
+    """A wrong/right example; half a pair is dropped, not shown."""
     bad, good = _short(wrong, 160), _short(right, 160)
     if bool(bad) != bool(good):
-        raise LessonRejected("example pair is incomplete")
+        return "", ""
     return bad, good
 
 
+def _card_drafts(card: dict) -> list[Draft]:
+    """Drafts from one model card; an unusable card gives none."""
+    kind = str(card.get("type", "")).strip()
+    title = _short(card.get("title", ""), 80)
+    tag = _tag(card.get("tag", ""))
+    if not title:
+        return []
+    if kind == "rule":
+        body = _short(card.get("body", ""), 500)
+        if not body:
+            return []
+        wrong, right = _pair(card.get("wrong", ""), card.get("right", ""))
+        return [RuleDraft(title, body, wrong, right, tag)]
+    if kind != "vocab" or not isinstance(card.get("items"), list):
+        return []
+    items: list[tuple[str, str]] = []
+    for item in card["items"]:
+        if isinstance(item, dict):
+            word, note = _short(item.get("word", ""), 60), _short(item.get("note", ""), 160)
+            if word and note:
+                items.append((word, note))
+    chunks = [tuple(items[i : i + 5]) for i in range(0, len(items), 5)]
+    if len(chunks) == 1:
+        return [VocabDraft(title, tag, chunks[0])]
+    return [VocabDraft(f"{title} — {n}", tag, chunk) for n, chunk in enumerate(chunks, 1)]
+
+
 def parse_lesson(raw: str) -> tuple[Draft, ...]:
+    """Validated drafts from the model's JSON.
+
+    The JSON itself must parse. Inside it, a card that cannot be used (no
+    title, Russian letters, an unknown type) is dropped, a vocabulary card
+    with more than five words is split, and at most MAX_CARDS are kept. If
+    the model sent cards but none is usable, the lesson is rejected.
+    """
     cleaned = _FENCE_RE.sub("", (raw or "").strip())
     start, end = cleaned.find("{"), cleaned.rfind("}")
     if start == -1 or end <= start:
@@ -155,45 +190,20 @@ def parse_lesson(raw: str) -> tuple[Draft, ...]:
     except json.JSONDecodeError as exc:
         raise LessonRejected("invalid JSON") from exc
     cards = data.get("cards") if isinstance(data, dict) else None
-    if not isinstance(cards, list) or len(cards) > MAX_CARDS:
-        raise LessonRejected("card count")
+    if not isinstance(cards, list):
+        raise LessonRejected("no card list")
     if not cards:
         return ()
     drafts: list[Draft] = []
     for card in cards:
         if not isinstance(card, dict):
-            raise LessonRejected("card shape")
-        kind = str(card.get("type", "")).strip()
-        title = _short(card.get("title", ""), 80)
-        tag = _tag(card.get("tag", ""))
-        if kind == "rule":
-            body = _short(card.get("body", ""), 500)
-            wrong, right = _pair(card.get("wrong", ""), card.get("right", ""))
-            if not title or not body:
-                raise LessonRejected("empty rule")
-            draft: Draft = RuleDraft(title, body, wrong, right, tag)
-        elif kind == "vocab":
-            raw_items = card.get("items")
-            if not isinstance(raw_items, list) or not 1 <= len(raw_items) <= 5:
-                raise LessonRejected("vocab needs 1 to 5 items")
-            items: list[tuple[str, str]] = []
-            for item in raw_items:
-                if not isinstance(item, dict):
-                    raise LessonRejected("vocab item")
-                word, note = _short(item.get("word", ""), 60), _short(item.get("note", ""), 160)
-                if not word or not note:
-                    raise LessonRejected("empty vocab item")
-                items.append((word, note))
-            draft = VocabDraft(title, tag, tuple(items))
-            if not title:
-                raise LessonRejected("empty vocab")
-        else:
-            raise LessonRejected("unknown type")
-        visible = render_visible(draft)
-        if not _ukrainian(visible):
-            raise LessonRejected("not ukrainian")
-        drafts.append(draft)
-    return tuple(drafts)
+            continue
+        for draft in _card_drafts(card):
+            if _ukrainian(render_visible(draft)):
+                drafts.append(draft)
+    if not drafts:
+        raise LessonRejected("no usable card")
+    return tuple(drafts[:MAX_CARDS])
 
 
 def render_visible(draft: Draft) -> str:
@@ -253,7 +263,9 @@ async def request_drafts(
         raise LessonUnavailable("provider") from None
     try:
         return parse_lesson(raw)
-    except LessonRejected:
+    except LessonRejected as exc:
+        # The reason is a fixed phrase from this module, never lesson text.
+        logging.getLogger(__name__).warning("lesson cards rejected: %s", exc)
         if metrics is not None:
             metrics.incr("provider_error.llm_parse")
         raise LessonUnavailable("parse") from None
