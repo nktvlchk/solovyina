@@ -552,3 +552,38 @@ def test_drip_days_setting_is_validated():
     assert make_settings().drip_days == frozenset(range(7))
     with pytest.raises(ConfigError):
         make_settings(DRIP_DAYS="пн,ср")
+
+
+async def test_repeat_puts_hard_old_cards_back_one_a_send_day(make_services):
+    svc, _llm, memory = _services(make_services)
+    svc.deck.days = FOUR_DAYS
+    added, missing = await svc.deck.repeat(
+        ["r01", "V01", "X99"], today=date(2026, 12, 16), shuffle=lambda x: x.reverse()
+    )
+    assert missing == ["X99"]
+    assert added.ids == ("P01", "P02") and (added.first_day, added.last_day) == (THU, SAT)
+    cards = load_cards(memory.text)
+    assert [(c.id, c.first_day) for c in cards[-2:]] == [("P01", THU), ("P02", SAT)]
+    assert cards[-2].text.startswith("🔁 Повторюємо складне\n📚 Друге")  # shuffled: V01 first
+    # Repeats and lessons have separate allowances: two lesson cards still fit on Thursday.
+    lesson = await svc.deck.add(parse_lesson(LESSON), today=date(2026, 12, 16))
+    assert (lesson.first_day, lesson.last_day) == (THU, THU)
+    # A repeat of a repeat does not stack the marker.
+    again, _ = await svc.deck.repeat(["P01"], today=date(2026, 12, 16))
+    assert load_cards(memory.text)[-1].text.count("Повторюємо складне") == 1
+    assert again.first_day == date(2026, 12, 21)  # Thu and Sat already have a repeat
+    assert await svc.deck.undo() == ("P03",)
+
+
+async def test_repeat_command_is_admin_only_and_explains_itself(make_services):
+    svc, _llm, memory = _services(make_services)
+    stranger = make_update("/repeat R01", user_id=1)
+    await ingest.cmd_repeat(stranger, make_context(svc))
+    assert "адміністратору" in stranger.effective_message.sent[-1]["text"] and memory.writes == 0
+    empty = make_update("/repeat", user_id=5)
+    await ingest.cmd_repeat(empty, make_context(svc))
+    assert "/repeat R14" in empty.effective_message.sent[-1]["text"]
+    ok = make_update("/repeat R01, V02", user_id=5)
+    await ingest.cmd_repeat(ok, make_context(svc))
+    reply = ok.effective_message.sent[-1]["text"]
+    assert "P01" in reply and "Немає в деці: V02" in reply and memory.writes == 1

@@ -401,6 +401,39 @@ async def cmd_deck(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await reply_html(update.effective_message, "\n".join(lines))
 
 
+async def cmd_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/repeat R14 R22 V07: put hard cards that already went out back into the
+    class chat, shuffled, one a send day from tomorrow."""
+    if not is_admin(context, user_id(update)):
+        await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
+        return
+    editor = services(context).deck
+    if editor is None:
+        await update.effective_message.reply_text(_TELL["disabled"])
+        return
+    from bot.handlers.util import command_text
+
+    ids = command_text(update).replace(",", " ").split()
+    if not ids:
+        await update.effective_message.reply_text(
+            "Напишіть номери карток, які треба повторити, наприклад: /repeat R14 R22 V07. "
+            "Вони підуть у чат урозбивку, по одній на день розсилки."
+        )
+        return
+    try:
+        added, missing = await editor.repeat(ids)
+    except DeckError:
+        await update.effective_message.reply_text(_TELL["deck"])
+        return
+    track(update, context, "deck", ok=added is not None, detail="saved" if added else "empty")
+    lines = []
+    if added is not None:
+        lines.append(_ready(len(added.ids), added.ids, added.first_day, added.last_day))
+    if missing:
+        lines.append("Немає в деці: " + ", ".join(missing) + ".")
+    await update.effective_message.reply_text("\n".join(lines) or "Нічого не додав.")
+
+
 async def cmd_deck_undo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(context, user_id(update)):
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")

@@ -146,6 +146,11 @@ Greetings and ordinary chat are ignored, and a word or rule already in the
 deck is not added again. A vocabulary card holds one to five words, never
 padded. The bot does not answer in the class chat. It sends a short note to
 each `ADMIN_IDS` user only when cards were actually added.
+`/repeat R14 R22 V07` (admin, private) puts cards that already went out back
+into the chat as new: shuffled, one a send day from tomorrow, each with the
+header «🔁 Повторюємо складне». These repeats (`P01`, `P02`, …) have their own
+allowance and never push lesson cards back. `/deck_undo` removes the last batch.
+
 `/deck` shows the current day, how many undated cards are still waiting, the
 next free day and the last batch. `/deck_undo` removes that batch.
 

@@ -12,6 +12,7 @@ last batch are kept, so /deck_undo can remove them.
 from __future__ import annotations
 
 import asyncio
+import random
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -41,25 +42,38 @@ def _drip():
 # Dated cards per send day. drip.py sends every new card of a day, so this
 # keeps one big lesson from crowding out all reviews.
 NEW_PER_DAY = 2
+# Repeats of hard old cards (/repeat) have their own allowance, so they mix
+# with new lessons instead of queueing behind them.
+REPEAT_PREFIX = "P"
+REPEATS_PER_DAY = 1
 EVERY_DAY = frozenset(range(7))
 
 
-def plan_days(start: date, today: date, cards, count: int, days=EVERY_DAY) -> list[date]:
+def is_repeat(card) -> bool:
+    return str(card.id).startswith(REPEAT_PREFIX)
+
+
+def plan_days(
+    start: date, today: date, cards, count: int, days=EVERY_DAY, *, repeats: bool = False
+) -> list[date]:
     """First days for `count` new cards: send days (`days`, weekday numbers)
-    from tomorrow, at most NEW_PER_DAY dated cards on each.
+    from tomorrow, at most NEW_PER_DAY lesson cards on each, or with
+    repeats=True at most REPEATS_PER_DAY repeat cards. The two kinds do not
+    take each other's places.
 
     Tomorrow, not today: today's send may already have gone out, and a card
     dated for a past send would never be shown as new. `start` is unused and
     kept so callers read the same in every schedule.
     """
+    limit = REPEATS_PER_DAY if repeats else NEW_PER_DAY
     taken: dict[date, int] = {}
     for card in cards:
-        if getattr(card, "first_day", None) is not None:
+        if getattr(card, "first_day", None) is not None and is_repeat(card) == repeats:
             taken[card.first_day] = taken.get(card.first_day, 0) + 1
     planned: list[date] = []
     day = today + timedelta(days=1)
     while len(planned) < count:
-        if day.weekday() in days and taken.get(day, 0) < NEW_PER_DAY:
+        if day.weekday() in days and taken.get(day, 0) < limit:
             taken[day] = taken.get(day, 0) + 1
             planned.append(day)
         else:
@@ -75,6 +89,11 @@ def replace_cards(document: str, cards) -> str:
     _, tail = rest.split(end, 1)
     body = "\n\n---\n\n".join(f"<!-- {_label(card)} -->\n{card.text.strip()}" for card in cards)
     return f"{head}{start}\n\n{body}\n\n{end}{tail}"
+
+
+def _without_repeat_mark(text: str) -> str:
+    mark = "🔁 Повторюємо складне\n"
+    return text[len(mark) :] if text.startswith(mark) else text
 
 
 def _label(card) -> str:
@@ -182,6 +201,42 @@ class DeckEditor:
             ids = tuple(card.id for card in fresh)
             self.batches.set(list(ids))
             return Added(ids, days[0], days[-1], len(updated))
+
+    async def repeat(
+        self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle
+    ) -> tuple[Added | None, list[str]]:
+        """Copy cards that already went out into the deck again, shuffled, one
+        a send day from tomorrow. Returns (what was added, ids not found)."""
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            by_id = {card.id: card for card in cards}
+            wanted = list(dict.fromkeys(card_id.strip().upper() for card_id in ids if card_id.strip()))
+            missing = [card_id for card_id in wanted if card_id not in by_id]
+            found = [by_id[card_id] for card_id in wanted if card_id in by_id]
+            if not found:
+                return None, missing
+            shuffle(found)
+            day = today or datetime.now(self.tz).date()
+            days = plan_days(self.start, day, cards, len(found), self.days, repeats=True)
+            number = max(
+                (
+                    int(card.id[len(REPEAT_PREFIX) :])
+                    for card in cards
+                    if is_repeat(card) and card.id[1:].isdigit()
+                ),
+                default=0,
+            )
+            fresh = []
+            for card, first in zip(found, days, strict=True):
+                number += 1
+                text = "🔁 Повторюємо складне\n" + _without_repeat_mark(card.text)
+                fresh.append(_drip().Card(f"{REPEAT_PREFIX}{number:02d}", text, first_day=first))
+            updated = cards + fresh
+            await self.store.write(replace_cards(document, updated))
+            added_ids = tuple(card.id for card in fresh)
+            self.batches.set(list(added_ids))
+            return Added(added_ids, days[0], days[-1], len(updated)), missing
 
     async def undo(self) -> tuple[str, ...]:
         async with self._lock:
