@@ -70,11 +70,14 @@ bot token or API key is replaced with `[REDACTED]`. Do not set
 
 ## Optional: spaced-repetition poster (`drip.py`)
 
-A separate, stdlib-only process that posts study cards to a class chat **once a
-day** — one message, at a time drawn at random inside a daily window
-(`08:00-20:00` by default). The message carries every card that goes out as
-new that day, plus reviews (after 4, 10, 21 and 45 days) up to three cards in
-total.
+A separate, stdlib-only process that posts study cards to a class chat **once
+on each send day** — every day by default, or only the weekdays in `DRIP_DAYS`
+(e.g. `mon,wed,thu,sat`) — one message, at a time drawn at random inside a
+daily window (`08:00-20:00` by default). The message carries every card that
+went out as new since the previous send day, plus reviews (after 4, 10, 21 and
+45 days) up to four cards in total. Days without a send are caught up on the
+next send day, not lost. `DRIP_OLD_CARDS=0` stops the undated cards (the old
+queue) completely; dated cards are not affected.
 
 The time of day is derived from the date, not from `random()`: every process
 agrees on it, so a restart or a redeploy can neither move the send nor repeat
@@ -88,7 +91,9 @@ Railway setup: a second service from this repository with
 - Custom Start Command: `python drip.py`
 - Variables: `TELEGRAM_BOT_TOKEN` (a bot that is a member of the chat),
   `DRIP_CHAT_ID`, `DRIP_DECK_URL` (raw gist URL), optionally `DRIP_START`,
-  `DRIP_WINDOW` (e.g. `08:00-20:00`), `DRIP_SEED`, `DRIP_TZ`.
+  `DRIP_WINDOW` (e.g. `08:00-20:00`), `DRIP_SEED`, `DRIP_TZ`, `DRIP_DAYS`,
+  `DRIP_OLD_CARDS`. Set the same `DRIP_DAYS` on the bot service, so cards from
+  the class chat get dates on send days.
   `DRIP_SLOTS` from the old three-a-day schedule is ignored; the process logs a
   warning if it is still set.
 
@@ -131,8 +136,8 @@ on the drip worker), an admin can also send `/learn` plus the lesson text, a
 photo, or a PDF in a private chat. The model drafts cards, the code checks them
 (Ukrainian only, a vocabulary card has one to five items, ids and emoji are
 added by the code) and appends them to the gist with their own dates, from
-tomorrow, at most two new cards a day (an undated card still in the queue
-takes one of the two). Nothing already in the deck moves. If the draft is
+tomorrow, on send days only (`DRIP_DAYS`), at most two new cards each. Nothing
+already in the deck moves. If the draft is
 unusable, the gist is left untouched.
 
 The same thing happens on its own when a user listed in `TEACHER_IDS` posts in

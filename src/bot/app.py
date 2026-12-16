@@ -93,6 +93,7 @@ def _deck_editor(settings: Settings, db: Database):
         DeckBatchRepository(db),
         settings.drip_start,
         ZoneInfo(settings.drip_tz),
+        days=settings.drip_days,
     )
 
 

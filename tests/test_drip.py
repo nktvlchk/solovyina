@@ -160,7 +160,7 @@ def test_every_new_card_goes_out_and_reviews_fill_the_rest():
     assert [c.id for c, o in picked if o == 0] == ["R70", "V0", "V1", "V2", "V3"]
     assert len(picked) == 5  # no room left for reviews
     picked = drip.due_cards(old + homework[:1], (day - start).days, start)
-    assert [(c.id, o) for c, o in picked] == [("R70", 0), ("V0", 0), ("R25", 45)]
+    assert [(c.id, o) for c, o in picked] == [("R70", 0), ("V0", 0), ("R25", 45), ("R49", 21)]
 
 
 def test_revision_pinned_gist_url_is_unpinned():
@@ -171,3 +171,43 @@ def test_revision_pinned_gist_url_is_unpinned():
     assert config(DRIP_DECK_URL=pinned).deck_url == latest
     other = "https://example.com/raw/" + "a" * 40 + "/deck.md"
     assert drip.unpin_gist_url(other) == other  # only gist links are touched
+
+
+FOUR = "mon,wed,thu,sat"
+
+
+def test_send_days_skip_the_rest_of_the_week():
+    cfg = config(DRIP_DAYS=FOUR)
+    assert cfg.days == {0, 2, 3, 5}
+    tz = ZoneInfo("Europe/Lisbon")
+    moment, _ = drip.next_slot(cfg, datetime(2026, 12, 16, 23, 59, tzinfo=tz))  # Wednesday night
+    assert moment.date() == date(2026, 12, 17)  # Thursday
+    moment, _ = drip.next_slot(cfg, datetime(2026, 12, 17, 23, 59, tzinfo=tz))
+    assert moment.date() == date(2026, 12, 19)  # Friday is skipped
+    assert drip.previous_send_day(cfg, date(2026, 12, 19)) == date(2026, 12, 17)
+    assert drip.previous_send_day(config(), date(2026, 12, 19)) == date(2026, 12, 18)
+    with pytest.raises(ValueError):
+        config(DRIP_DAYS="mon,пт")
+
+
+def test_days_without_a_send_are_caught_up_and_old_cards_can_be_switched_off(monkeypatch):
+    start = date(2026, 10, 8)
+    old = [drip.Card(f"Q{i}", f"old {i}") for i in range(30)]
+    friday = drip.Card("V1", "на п'ятницю", first_day=date(2026, 12, 18))
+    thursday = drip.Card("V0", "на четвер", first_day=date(2026, 12, 17))
+    cards = [*old, thursday, friday]
+    sent = []
+    monkeypatch.setattr(drip, "send", lambda cfg, text: sent.append(text) or True)
+
+    cfg = config(DRIP_START="2026-10-08", DRIP_DAYS=FOUR, DRIP_OLD_CARDS="0")
+    assert cfg.old_cards is False
+    drip.run_slot(cfg, cards, (date(2026, 12, 17) - start).days)
+    drip.run_slot(cfg, cards, (date(2026, 12, 19) - start).days)  # Friday's card comes on Saturday
+    assert sent == ["на четвер", "на п'ятницю"]
+
+    # With the old queue on, its reviews come too; each card at most once per message.
+    picked = drip.due_window(old, 40, 47, start)
+    ids = [c.id for c, _ in picked]
+    assert len(ids) == len(set(ids)) == drip.MAX_PER_MESSAGE
+    assert drip.due_window(old, 40, 47, start, old_cards=False) == []
+    assert drip.parse_flag("off", True) is False and drip.parse_flag("", True) is True

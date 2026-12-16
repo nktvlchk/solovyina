@@ -1,8 +1,8 @@
 """Read and update the private class deck.
 
 The deck file stays in a secret gist. This process downloads it, appends
-the new cards with their own first day (from tomorrow, at most
-NEW_PER_DAY new cards a day) and uploads the result. A dated card does not
+the new cards with their own first day (send days from tomorrow, at most
+NEW_PER_DAY new cards each) and uploads the result. A dated card does not
 depend on its place in the deck, so new cards go out the next day even when
 the old undated queue has already run out.
 Card text from the model is not written to SQLite; only the ids of the
@@ -38,30 +38,33 @@ def _drip():
     return drip
 
 
-# New cards a day, counting the old undated queue too. drip.py sends every
-# new card of a day, so this keeps one lesson from crowding out all reviews.
+# Dated cards per send day. drip.py sends every new card of a day, so this
+# keeps one big lesson from crowding out all reviews.
 NEW_PER_DAY = 2
+EVERY_DAY = frozenset(range(7))
 
 
-def plan_days(start: date, today: date, cards, count: int) -> list[date]:
-    """First days for `count` new cards: from tomorrow, at most NEW_PER_DAY a day.
+def plan_days(start: date, today: date, cards, count: int, days=EVERY_DAY) -> list[date]:
+    """First days for `count` new cards: send days (`days`, weekday numbers)
+    from tomorrow, at most NEW_PER_DAY dated cards on each.
 
     Tomorrow, not today: today's send may already have gone out, and a card
-    dated for a past send would never be shown as new.
+    dated for a past send would never be shown as new. `start` is unused and
+    kept so callers read the same in every schedule.
     """
-    taken: dict[int, int] = {}
-    for number in _drip().first_days(list(cards), start):
-        taken[number] = taken.get(number, 0) + 1
-    days: list[date] = []
+    taken: dict[date, int] = {}
+    for card in cards:
+        if getattr(card, "first_day", None) is not None:
+            taken[card.first_day] = taken.get(card.first_day, 0) + 1
+    planned: list[date] = []
     day = today + timedelta(days=1)
-    while len(days) < count:
-        number = (day - start).days
-        if taken.get(number, 0) < NEW_PER_DAY:
-            taken[number] = taken.get(number, 0) + 1
-            days.append(day)
+    while len(planned) < count:
+        if day.weekday() in days and taken.get(day, 0) < NEW_PER_DAY:
+            taken[day] = taken.get(day, 0) + 1
+            planned.append(day)
         else:
             day += timedelta(days=1)
-    return days
+    return planned
 
 
 def replace_cards(document: str, cards) -> str:
@@ -150,11 +153,12 @@ class GistDeck:
 
 
 class DeckEditor:
-    def __init__(self, store, batches: DeckBatchRepository, start: date, tz: ZoneInfo):
+    def __init__(self, store, batches: DeckBatchRepository, start: date, tz: ZoneInfo, *, days=EVERY_DAY):
         self.store = store
         self.batches = batches
         self.start = start
         self.tz = tz
+        self.days = frozenset(days)
         self._lock = asyncio.Lock()
 
     async def add(self, drafts: tuple[Draft, ...], *, today: date | None = None) -> Added | None:
@@ -168,7 +172,7 @@ class DeckEditor:
                 return None
             day = today or datetime.now(self.tz).date()
             assigned = assign_ids([card.id for card in cards], drafts)
-            days = plan_days(self.start, day, cards, len(assigned))
+            days = plan_days(self.start, day, cards, len(assigned), self.days)
             fresh = [
                 _drip().Card(card_id, text, first_day=first)
                 for (card_id, text), first in zip(assigned, days, strict=True)
@@ -206,5 +210,5 @@ class DeckEditor:
             for card, first in zip(cards, _drip().first_days(cards, self.start), strict=True)
             if card.first_day is None and first > number
         )
-        next_day = plan_days(self.start, day, cards, 1)[0]
+        next_day = plan_days(self.start, day, cards, 1, self.days)[0]
         return number, len(cards), waiting, next_day, self.batches.get()

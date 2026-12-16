@@ -84,6 +84,19 @@ def _date(name: str, raw: str | None) -> date:
         raise ConfigError(f"{name} must be YYYY-MM-DD") from None
 
 
+_WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def _days(raw: str | None) -> frozenset[int]:
+    """DRIP_DAYS, the same format as drip.py: 'mon,wed,thu,sat'. Empty = every day."""
+    names = [part.strip().lower()[:3] for part in (raw or "").replace(" ", ",").split(",") if part.strip()]
+    if not names:
+        return frozenset(range(7))
+    if any(name not in _WEEKDAYS for name in names):
+        raise ConfigError("DRIP_DAYS must list days like mon,wed,thu,sat")
+    return frozenset(_WEEKDAYS[name] for name in names)
+
+
 def _timezone(raw: str | None) -> str:
     value = (raw or "").strip() or "Europe/Lisbon"
     try:
@@ -129,6 +142,7 @@ class Settings:
     drip_chat_id: str = ""
     drip_start: date = date(2026, 10, 8)
     drip_tz: str = "Europe/Lisbon"
+    drip_days: frozenset[int] = frozenset(range(7))
 
     @property
     def llm_enabled(self) -> bool:
@@ -181,4 +195,5 @@ class Settings:
             drip_chat_id=_chat_id(env.get("DRIP_CHAT_ID")),
             drip_start=_date("DRIP_START", env.get("DRIP_START")),
             drip_tz=_timezone(env.get("DRIP_TZ")),
+            drip_days=_days(env.get("DRIP_DAYS")),
         )

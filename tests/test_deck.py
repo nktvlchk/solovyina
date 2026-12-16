@@ -137,22 +137,20 @@ def _queue(size: int) -> list:
     return [drip.Card(f"Q{i}", f"стара картка {i}") for i in range(size)]
 
 
-def test_new_cards_start_tomorrow_two_a_day_counting_the_old_queue():
-    # Old queue still running: day 9 already has one undated card, so one slot is left.
-    assert plan_days(START, date(2026, 10, 16), _queue(20), 3) == [
-        date(2026, 10, 17),
-        date(2026, 10, 18),
-        date(2026, 10, 19),
-    ]
-    # Queue ran out long ago: two new cards a day from tomorrow.
-    assert plan_days(START, date(2026, 12, 16), _queue(30), 3) == [
-        date(2026, 12, 17),
-        date(2026, 12, 17),
-        date(2026, 12, 18),
-    ]
-    # Cards already dated for tomorrow take their slots.
-    dated = _queue(30) + [drip.Card("V40", "нове", first_day=date(2026, 12, 17))] * 2
-    assert plan_days(START, date(2026, 12, 16), dated, 1) == [date(2026, 12, 18)]
+THU, FRI, SAT = date(2026, 12, 17), date(2026, 12, 18), date(2026, 12, 19)
+FOUR_DAYS = frozenset({0, 2, 3, 5})  # mon, wed, thu, sat
+
+
+def test_new_cards_go_on_send_days_from_tomorrow_two_each():
+    wednesday = date(2026, 12, 16)
+    assert plan_days(START, wednesday, _queue(30), 3) == [THU, THU, FRI]
+    # Four send days a week: Friday is skipped.
+    assert plan_days(START, wednesday, _queue(30), 3, FOUR_DAYS) == [THU, THU, SAT]
+    # The old undated queue does not take the homework's places.
+    assert plan_days(START, date(2026, 10, 16), _queue(20), 2) == [date(2026, 10, 17)] * 2
+    # Cards already dated for Thursday do.
+    dated = [*_queue(30), drip.Card("V40", "нове", first_day=THU), drip.Card("V41", "нове", first_day=THU)]
+    assert plan_days(START, wednesday, dated, 1, FOUR_DAYS) == [SAT]
 
 
 async def test_homework_goes_out_tomorrow_even_when_the_old_queue_has_run_out(make_services):
@@ -192,9 +190,8 @@ async def test_add_puts_new_cards_on_the_next_day_and_undo_removes_only_them(mak
     added = await svc.deck.add(parse_lesson(LESSON), today=date(2026, 10, 8))
     cards = load_cards(memory.text)
     assert [card.id for card in cards] == ["R01", "V01", "R02", "V02"]
-    # V01 is the undated card of 09.10, so one slot is left that day.
-    assert (added.first_day, added.last_day) == (date(2026, 10, 9), date(2026, 10, 10))
-    assert [card.first_day for card in cards] == [None, None, date(2026, 10, 9), date(2026, 10, 10)]
+    assert (added.first_day, added.last_day) == (date(2026, 10, 9), date(2026, 10, 9))
+    assert [card.first_day for card in cards] == [None, None, date(2026, 10, 9), date(2026, 10, 9)]
     assert "🧠 Разом, окремо, дефіс" in cards[2].text
     assert "#правило #правопис" in cards[2].text
     assert "5. ніколи" in cards[3].text
@@ -526,3 +523,30 @@ async def test_forwards_are_translated_as_before_when_the_deck_is_off(make_servi
     assert svc.deck is None
     update = _forward(make_update(LESSON_TEXT, user_id=5), sender_id=7)
     assert await ingest.on_forward(update, make_context(svc)) is False
+
+
+async def test_editor_dates_homework_only_on_send_days(make_services):
+    svc = make_services()
+    memory = MemoryDeck(replace_cards(DECK, _queue(30)))
+    svc.deck = DeckEditor(
+        memory, DeckBatchRepository(svc.db), START, ZoneInfo("Europe/Lisbon"), days=FOUR_DAYS
+    )
+    lesson = json.loads(LESSON)
+    lesson["cards"].append(
+        {
+            "type": "vocab",
+            "title": "Медицина",
+            "tag": "медицина",
+            "items": [{"word": "лікар", "note": "той, хто лікує"}],
+        }
+    )
+    added = await svc.deck.add(parse_lesson(json.dumps(lesson, ensure_ascii=False)), today=date(2026, 12, 16))
+    assert (added.first_day, added.last_day) == (THU, SAT)
+    assert [c.first_day for c in load_cards(memory.text)[-3:]] == [THU, THU, SAT]
+
+
+def test_drip_days_setting_is_validated():
+    assert make_settings(DRIP_DAYS="mon, wed,thu,sat").drip_days == FOUR_DAYS
+    assert make_settings().drip_days == frozenset(range(7))
+    with pytest.raises(ConfigError):
+        make_settings(DRIP_DAYS="пн,ср")
