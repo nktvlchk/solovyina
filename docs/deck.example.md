@@ -3,6 +3,10 @@
 Real class decks are not stored in this repository: host them privately
 (for example in a secret GitHub gist) and point DRIP_DECK_URL to the raw URL.
 
+A card without a date goes out by its place in the queue. Put a date after the
+id to choose the day it goes out as new, for example `<!-- V02 2026-12-17 -->`
+(the bot does this for homework from the class chat).
+
 <!-- CARDS_START -->
 
 ---
@@ -27,5 +31,15 @@ Real class decks are not stored in this repository: host them privately
 5. роже́вий — світлий відтінок червоного.
 
 #слова #кольори
+
+---
+
+<!-- V02 2026-12-17 -->
+📚 Медицина
+
+1. лі́кар — людина, яка лікує.
+2. лі́ки — те, що допомагає одужати.
+
+#слова #медицина
 
 <!-- CARDS_END -->

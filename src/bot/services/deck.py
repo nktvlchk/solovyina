@@ -1,0 +1,299 @@
+"""Read and update the private class deck.
+
+The deck file stays in a secret gist. This process downloads it, appends
+the new cards with their own first day (send days from tomorrow, at most
+NEW_PER_DAY new cards each) and uploads the result. A dated card does not
+depend on its place in the deck, so new cards go out the next day even when
+the old undated queue has already run out.
+Card text from the model is not written to SQLite; only the ids of the
+last batch are kept, so /deck_undo can remove them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import sys
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from bot.services.lesson_cards import Draft, assign_ids, only_new
+from bot.storage.repositories import DeckBatchRepository
+
+
+class DeckError(Exception):
+    """The deck was not changed."""
+
+
+def _drip():
+    """drip.py lives at the repo root and is not inside the bot package."""
+    root = str(Path(__file__).resolve().parents[3])
+    if root not in sys.path:
+        sys.path.append(root)
+    import drip
+
+    return drip
+
+
+# Dated cards per send day. drip.py sends every new card of a day, so this
+# keeps one big lesson from crowding out all reviews.
+NEW_PER_DAY = 2
+# Repeats of hard old cards (/repeat) have their own allowance, so they mix
+# with new lessons instead of queueing behind them.
+REPEAT_PREFIX = "P"
+REPEATS_PER_DAY = 1
+EVERY_DAY = frozenset(range(7))
+
+
+def is_repeat(card) -> bool:
+    return str(card.id).startswith(REPEAT_PREFIX)
+
+
+def plan_days(
+    start: date, today: date, cards, count: int, days=EVERY_DAY, *, repeats: bool = False
+) -> list[date]:
+    """First days for `count` new cards: send days (`days`, weekday numbers)
+    from tomorrow, at most NEW_PER_DAY lesson cards on each, or with
+    repeats=True at most REPEATS_PER_DAY repeat cards. The two kinds do not
+    take each other's places.
+
+    Tomorrow, not today: today's send may already have gone out, and a card
+    dated for a past send would never be shown as new. `start` is unused and
+    kept so callers read the same in every schedule.
+    """
+    limit = REPEATS_PER_DAY if repeats else NEW_PER_DAY
+    taken: dict[date, int] = {}
+    for card in cards:
+        if getattr(card, "first_day", None) is not None and is_repeat(card) == repeats:
+            taken[card.first_day] = taken.get(card.first_day, 0) + 1
+    planned: list[date] = []
+    day = today + timedelta(days=1)
+    while len(planned) < count:
+        if day.weekday() in days and taken.get(day, 0) < limit:
+            taken[day] = taken.get(day, 0) + 1
+            planned.append(day)
+        else:
+            day += timedelta(days=1)
+    return planned
+
+
+def replace_cards(document: str, cards) -> str:
+    start, end = "<!-- CARDS_START -->", "<!-- CARDS_END -->"
+    if start not in document or end not in document:
+        raise DeckError("markers")
+    head, rest = document.split(start, 1)
+    _, tail = rest.split(end, 1)
+    body = "\n\n---\n\n".join(f"<!-- {_label(card)} -->\n{card.text.strip()}" for card in cards)
+    return f"{head}{start}\n\n{body}\n\n{end}{tail}"
+
+
+def _hashtags(text: str) -> set[str]:
+    return {word.lower().rstrip(".,;:") for word in text.split() if word.startswith("#")}
+
+
+def _title(text: str) -> str:
+    line = _without_repeat_mark(text).strip().splitlines()[0] if text.strip() else ""
+    return line.lstrip("🧠📚 ").strip()
+
+
+def _without_repeat_mark(text: str) -> str:
+    mark = "🔁 Повторюємо складне\n"
+    return text[len(mark) :] if text.startswith(mark) else text
+
+
+def _label(card) -> str:
+    day = getattr(card, "first_day", None)
+    return f"{card.id} {day.isoformat()}" if day else card.id
+
+
+def load_cards(document: str):
+    try:
+        return _drip().parse_deck(document)
+    except Exception as exc:
+        raise DeckError("unreadable deck") from exc
+
+
+@dataclass(frozen=True)
+class Added:
+    ids: tuple[str, ...]
+    first_day: date
+    last_day: date
+    total: int
+
+
+class GistDeck:
+    """GitHub gist read/write. The token is sent only as a header."""
+
+    def __init__(
+        self, token: str, gist_id: str, filename: str = "deck.md", client: httpx.AsyncClient | None = None
+    ):
+        self._token = token
+        self._gist_id = gist_id
+        self._filename = filename
+        self._client = client
+
+    async def read(self) -> str:
+        payload = await self._request("GET", f"https://api.github.com/gists/{self._gist_id}")
+        files = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(files, dict) or not files:
+            raise DeckError("gist has no files")
+        chosen = files.get(self._filename)
+        if chosen is None and len(files) == 1:
+            chosen = next(iter(files.values()))
+        content = chosen.get("content") if isinstance(chosen, dict) else None
+        if not isinstance(chosen, dict) or chosen.get("truncated") or not isinstance(content, str):
+            raise DeckError("gist file is unusable")
+        return content
+
+    async def write(self, text: str) -> None:
+        await self._request(
+            "PATCH",
+            f"https://api.github.com/gists/{self._gist_id}",
+            {"files": {self._filename: {"content": text}}},
+        )
+
+    async def _request(self, method: str, url: str, payload: dict | None = None) -> dict:
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "solovyina-bot",
+        }
+        try:
+            if self._client is not None:
+                response = await self._client.request(method, url, headers=headers, json=payload)
+            else:
+                async with httpx.AsyncClient(timeout=30) as client:
+                    response = await client.request(method, url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            raise DeckError(type(exc).__name__) from None
+        if response.status_code >= 400:
+            raise DeckError(f"gist {response.status_code}")
+        try:
+            body = response.json()
+        except ValueError:
+            raise DeckError("gist response") from None
+        return body if isinstance(body, dict) else {}
+
+
+class DeckEditor:
+    def __init__(self, store, batches: DeckBatchRepository, start: date, tz: ZoneInfo, *, days=EVERY_DAY):
+        self.store = store
+        self.batches = batches
+        self.start = start
+        self.tz = tz
+        self.days = frozenset(days)
+        self.last_repeat: list = []  # (new id, source id, title, day) of the last /repeat
+        self._lock = asyncio.Lock()
+
+    async def add(self, drafts: tuple[Draft, ...], *, today: date | None = None) -> Added | None:
+        if not drafts:
+            return None
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            drafts = only_new([card.text for card in cards], drafts)
+            if not drafts:
+                return None
+            day = today or datetime.now(self.tz).date()
+            assigned = assign_ids([card.id for card in cards], drafts)
+            days = plan_days(self.start, day, cards, len(assigned), self.days)
+            fresh = [
+                _drip().Card(card_id, text, first_day=first)
+                for (card_id, text), first in zip(assigned, days, strict=True)
+            ]
+            updated = cards + fresh
+            await self.store.write(replace_cards(document, updated))
+            ids = tuple(card.id for card in fresh)
+            self.batches.set(list(ids))
+            return Added(ids, days[0], days[-1], len(updated))
+
+    async def repeat(
+        self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle
+    ) -> tuple[Added | None, list[str]]:
+        """Copy cards into the deck again as repeats, shuffled, one a send day
+        from tomorrow. `ids` holds card ids (R14) and/or hashtags (#відмінки):
+        a hashtag picks every card that carries it, except earlier repeats.
+        Returns (what was added, ids or tags not found)."""
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            by_id = {card.id: card for card in cards}
+            picked: dict[str, object] = {}
+            missing = []
+            for token in (raw.strip() for raw in ids):
+                if not token:
+                    continue
+                if token.startswith("#"):
+                    tag = token.lower()
+                    hits = [c for c in cards if not is_repeat(c) and tag in _hashtags(c.text)]
+                    if not hits:
+                        missing.append(token)
+                    for card in hits:
+                        picked.setdefault(card.id, card)
+                elif token.upper() in by_id:
+                    picked.setdefault(token.upper(), by_id[token.upper()])
+                else:
+                    missing.append(token.upper())
+            found = list(picked.values())
+            if not found:
+                return None, missing
+            shuffle(found)
+            day = today or datetime.now(self.tz).date()
+            days = plan_days(self.start, day, cards, len(found), self.days, repeats=True)
+            number = max(
+                (
+                    int(card.id[len(REPEAT_PREFIX) :])
+                    for card in cards
+                    if is_repeat(card) and card.id[1:].isdigit()
+                ),
+                default=0,
+            )
+            fresh = []
+            for card, first in zip(found, days, strict=True):
+                number += 1
+                text = "🔁 Повторюємо складне\n" + _without_repeat_mark(card.text)
+                fresh.append(_drip().Card(f"{REPEAT_PREFIX}{number:02d}", text, first_day=first))
+            updated = cards + fresh
+            await self.store.write(replace_cards(document, updated))
+            added_ids = tuple(card.id for card in fresh)
+            self.batches.set(list(added_ids))
+            self.last_repeat = [
+                (new.id, old.id, _title(old.text), new.first_day)
+                for new, old in zip(fresh, found, strict=True)
+            ]
+            return Added(added_ids, days[0], days[-1], len(updated)), missing
+
+    async def undo(self) -> tuple[str, ...]:
+        async with self._lock:
+            ids = self.batches.get()
+            if not ids:
+                return ()
+            wanted = set(ids)
+            document = await self.store.read()
+            cards = load_cards(document)
+            kept = [card for card in cards if card.id not in wanted]
+            removed = tuple(card.id for card in cards if card.id in wanted)
+            if removed and not kept:
+                raise DeckError("empty")
+            if removed:
+                await self.store.write(replace_cards(document, kept))
+            self.batches.clear()
+            return removed
+
+    async def status(self, *, today: date | None = None) -> tuple[int, int, int, date, list[str]]:
+        """(day number, deck size, undated cards still waiting, next free day, last ids)."""
+        cards = load_cards(await self.store.read())
+        day = today or datetime.now(self.tz).date()
+        number = (day - self.start).days
+        waiting = sum(
+            1
+            for card, first in zip(cards, _drip().first_days(cards, self.start), strict=True)
+            if card.first_day is None and first > number
+        )
+        next_day = plan_days(self.start, day, cards, 1, self.days)[0]
+        return number, len(cards), waiting, next_day, self.batches.get()
