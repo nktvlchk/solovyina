@@ -169,6 +169,28 @@ Set `DRIP_START` and `DRIP_TZ` on the bot service to the same values as the
 drip worker (`DRIP_CHAT_ID` is needed only for the automatic path). The token needs the GitHub **gist** scope only. The lesson text
 is not stored; SQLite keeps the ids of the last batch so undo can find them.
 
+### Topics, weekly goal and reminders
+
+`/topics` ("📚 Теми") reads the same class deck, so it needs `GITHUB_TOKEN` and
+`DECK_GIST_ID` on the bot service. Who gets in:
+
+- `ADMIN_IDS` and `TEACHER_IDS` always;
+- members of the class chat, if `DRIP_CHAT_ID` is set on the bot service and the
+  bot is in that chat (it does not need to be an admin). The bot asks Telegram
+  (getChatMember) once and remembers the answer for 6 hours.
+
+Everyone else gets a short note and a pointer to `/practice`.
+
+Quiz results, practice days and reminders live in SQLite, so attach the volume
+(see *Persistent storage*); without it they reset on every redeploy.
+
+Reminders (`/remind`) are off until a user turns them on. They use `DRIP_TZ`
+for the hour. The check runs inside the bot every 5 minutes; no extra service.
+
+`/quiz` works only in `DRIP_CHAT_ID`. With the bot's privacy mode on, Telegram
+delivers a group command only when it names the bot (`/quiz@your_bot`, which
+the command menu fills in), the same as `/tr`.
+
 ## Build note
 
 If a build fails with "No GitHub artifact attestations found for python",

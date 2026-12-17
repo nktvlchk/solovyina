@@ -6,6 +6,7 @@
 * Мої помилки   — mistakes the user confirmed with "✅ Це помилка"
 * Повторити     — Anki-like cards: those mistakes, plus words they saved
 * Тренування    — up to five typed answers from cards that are due
+* Теми          — one-tap quizzes over the class deck, by topic
 * Запам'ятати   — the next message becomes a card
 
 A mode applies to the NEXT message only, so the default behavior
@@ -25,13 +26,14 @@ from bot.handlers.util import command_text, is_private, reply_html, services, tr
 from bot.models.translation import SOURCE_LABELS
 from bot.services.translation import ExplanationUnavailable, TranslationUnavailable
 
-SAY, CHECK, EXPLAIN, MISTAKES, REVIEW, PRACTICE, REMEMBER = (
+SAY, CHECK, EXPLAIN, MISTAKES, REVIEW, PRACTICE, TOPICS, REMEMBER = (
     "say",
     "check",
     "explain",
     "mistakes",
     "review",
     "practice",
+    "topics",
     "remember",
 )
 MODE_KEY = "mode"
@@ -43,6 +45,7 @@ BUTTONS = {
     "🗂 Мої помилки": MISTAKES,
     "🃏 Повторити": REVIEW,
     "🎯 Тренування": PRACTICE,
+    "📚 Теми": TOPICS,
     "📌 Запам'ятати": REMEMBER,
 }
 
@@ -77,6 +80,11 @@ async def select_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
         from bot.handlers.practice import start_practice
 
         await start_practice(update, context)
+        return
+    if mode == TOPICS:
+        from bot.handlers.topics import show_menu
+
+        await show_menu(update, context)
         return
     if mode == CHECK and not svc.correction.enabled:
         await update.effective_message.reply_text("🔒 Перевірка тексту зараз вимкнена.")

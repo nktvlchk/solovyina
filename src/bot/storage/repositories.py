@@ -296,6 +296,138 @@ class PracticeLogRepository:
         return int(rows[0]["good"]), int(rows[0]["n"])
 
 
+@dataclass(frozen=True)
+class ItemStats:
+    right: int
+    wrong: int
+    streak: int  # correct answers in a row; 0 after a mistake
+    last_at: str
+
+
+class QuizProgressRepository:
+    """Topic quiz results. Keys are hashes of class-deck items, never their text."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def record(self, user_id: int, item_key: str, ok: bool, now: dt.datetime | None = None) -> None:
+        moment = _stamp(now)
+        self.db.execute(
+            "INSERT INTO quiz_progress(user_id, item_key, right_count, wrong_count, streak, last_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(user_id, item_key) DO UPDATE SET "
+            "right_count = right_count + excluded.right_count, "
+            "wrong_count = wrong_count + excluded.wrong_count, "
+            "streak = CASE WHEN excluded.right_count > 0 THEN streak + 1 ELSE 0 END, "
+            "last_at = excluded.last_at",
+            (user_id, item_key[:64], int(ok), int(not ok), int(ok), moment),
+        )
+
+    def stats(self, user_id: int) -> dict[str, ItemStats]:
+        rows = self.db.query(
+            "SELECT item_key, right_count, wrong_count, streak, last_at FROM quiz_progress WHERE user_id = ?",
+            (user_id,),
+        )
+        return {
+            row["item_key"]: ItemStats(
+                int(row["right_count"]), int(row["wrong_count"]), int(row["streak"]), row["last_at"]
+            )
+            for row in rows
+        }
+
+
+class ActivityRepository:
+    """Practice days for the weekly goal: a local date per row, nothing else."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def mark(self, user_id: int, day: dt.date) -> bool:
+        """True when this is the first practice of that day."""
+        cursor = self.db.execute(
+            "INSERT OR IGNORE INTO activity_days(user_id, day) VALUES (?, ?)", (user_id, day.isoformat())
+        )
+        return cursor.rowcount > 0
+
+    def days(self, user_id: int, since: dt.date) -> set[dt.date]:
+        rows = self.db.query(
+            "SELECT day FROM activity_days WHERE user_id = ? AND day >= ?", (user_id, since.isoformat())
+        )
+        return {dt.date.fromisoformat(row["day"]) for row in rows}
+
+    def last_day(self, user_id: int) -> dt.date | None:
+        rows = self.db.query("SELECT MAX(day) AS day FROM activity_days WHERE user_id = ?", (user_id,))
+        return dt.date.fromisoformat(rows[0]["day"]) if rows and rows[0]["day"] else None
+
+    def has(self, user_id: int, day: dt.date) -> bool:
+        rows = self.db.query(
+            "SELECT 1 FROM activity_days WHERE user_id = ? AND day = ?", (user_id, day.isoformat())
+        )
+        return bool(rows)
+
+
+@dataclass(frozen=True)
+class Reminder:
+    user_id: int
+    hour: int
+    enabled: bool
+    ignored: int
+    last_sent_day: str | None
+
+
+class RemindersRepository:
+    """Opt-in reminders: the hour, on/off, and how many were ignored in a row."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def _row(self, row: sqlite3.Row) -> Reminder:
+        return Reminder(
+            user_id=int(row["user_id"]),
+            hour=int(row["hour"]),
+            enabled=bool(row["enabled"]),
+            ignored=int(row["ignored"]),
+            last_sent_day=row["last_sent_day"],
+        )
+
+    def get(self, user_id: int) -> Reminder | None:
+        rows = self.db.query("SELECT * FROM reminders WHERE user_id = ?", (user_id,))
+        return self._row(rows[0]) if rows else None
+
+    def set_hour(self, user_id: int, hour: int) -> None:
+        """Turn reminders on at this hour. Starts a fresh ignored count."""
+        if not 0 <= hour <= 23:
+            raise ValueError("hour must be 0-23")
+        self.db.execute(
+            "INSERT INTO reminders(user_id, hour, enabled, ignored) VALUES (?, ?, 1, 0) "
+            "ON CONFLICT(user_id) DO UPDATE SET hour = excluded.hour, enabled = 1, ignored = 0, "
+            "updated_at = datetime('now')",
+            (user_id, hour),
+        )
+
+    def disable(self, user_id: int) -> None:
+        self.db.execute(
+            "UPDATE reminders SET enabled = 0, updated_at = datetime('now') WHERE user_id = ?", (user_id,)
+        )
+
+    def enabled(self) -> list[Reminder]:
+        return [self._row(row) for row in self.db.query("SELECT * FROM reminders WHERE enabled = 1")]
+
+    def mark_sent(self, user_id: int, day: dt.date, ignored: int) -> None:
+        self.db.execute(
+            "UPDATE reminders SET last_sent_day = ?, ignored = ?, updated_at = datetime('now') "
+            "WHERE user_id = ?",
+            (day.isoformat(), ignored, user_id),
+        )
+
+    def pause(self, user_id: int, day: dt.date) -> None:
+        self.db.execute(
+            "UPDATE reminders SET enabled = 0, ignored = 0, last_sent_day = ?, updated_at = datetime('now') "
+            "WHERE user_id = ?",
+            (day.isoformat(), user_id),
+        )
+
+
 class DeckBatchRepository:
     """Ids of the last cards added to the class deck. No lesson text."""
 
@@ -615,6 +747,9 @@ class PrivacyRepository:
             ("cards", "user_id"),
             ("practice_log", "user_id"),
             ("bug_reports", "user_id"),
+            ("quiz_progress", "user_id"),
+            ("activity_days", "user_id"),
+            ("reminders", "user_id"),
             ("user_settings", "user_id"),
         ):
             rows = self.db.query(f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?", (user_id,))
@@ -632,6 +767,9 @@ class PrivacyRepository:
                 ("DELETE FROM cards WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM practice_log WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM bug_reports WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM quiz_progress WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM activity_days WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM reminders WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM user_settings WHERE user_id = ?", (user_id,)),
             ]
         )
@@ -653,6 +791,8 @@ class PrivacyRepository:
                 ("DELETE FROM practice_log WHERE created_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM bug_reports WHERE created_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM cards WHERE updated_at < datetime('now', ?)", (cutoff,)),
+                ("DELETE FROM quiz_progress WHERE last_at < datetime('now', ?)", (cutoff,)),
+                ("DELETE FROM activity_days WHERE day < date('now', ?)", (cutoff,)),
                 (
                     "DELETE FROM cards WHERE kind = 'mistake' "
                     "AND source_key NOT IN (SELECT id FROM corrections)",
@@ -694,6 +834,9 @@ class AnalyticsRepository:
             "progress",
             "bug_report",
             "deck",
+            "topics",
+            "quiz",
+            "remind",
         }
     )
     DETAILS = frozenset(
@@ -726,6 +869,14 @@ class AnalyticsRepository:
             "skipped",
             "cancelled",
             "undo",
+            "denied",
+            "group",
+            "start",
+            "returning",
+            "on",
+            "off",
+            "sent",
+            "paused",
         }
     )
 

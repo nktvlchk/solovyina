@@ -119,6 +119,8 @@ async def _publish(update: Update, context: ContextTypes.DEFAULT_TYPE, drafts, *
             await _tell(update, context, _TELL["known"], private=True)
         return
     track(update, context, "deck", ok=True, detail="saved")
+    if svc.topic_deck is not None:
+        svc.topic_deck.forget()  # new homework shows up in 📚 Теми at once
     logger.info("deck added %s cards from %s", len(added.ids), added.first_day.isoformat())
     await _tell(
         update, context, _ready(len(added.ids), added.ids, added.first_day, added.last_day), private=private

@@ -23,14 +23,17 @@ from bot.handlers import (
     modes,
     picture,
     practice,
+    reminders,
     review,
+    topics,
     translation,
 )
 
 logger = logging.getLogger(__name__)
 
 # Private chats get everything. In groups the bot stays silent unless asked:
-# only /tr, /check, /say, /explain and the admin-only /del get a reply.
+# only /tr, /check, /say, /explain, /quiz (class chat only) and the admin-only
+# /del get a reply.
 # One extra handler watches the class chat for the teacher's lessons and
 # updates the deck without sending anything back into that chat.
 PRIVATE = filters.ChatType.PRIVATE
@@ -62,6 +65,9 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("practice", practice.cmd_practice, filters=PRIVATE))
     app.add_handler(CommandHandler("progress", practice.cmd_progress, filters=PRIVATE))
     app.add_handler(CommandHandler("remember", review.cmd_remember, filters=PRIVATE))
+    app.add_handler(CommandHandler("topics", topics.cmd_topics, filters=PRIVATE))
+    app.add_handler(CommandHandler("quiz", topics.cmd_quiz, filters=ANY_CHAT))
+    app.add_handler(CommandHandler("remind", reminders.cmd_remind, filters=PRIVATE))
     app.add_handler(CommandHandler("stats", admin.cmd_stats, filters=PRIVATE))
     app.add_handler(CommandHandler("export_stats", admin.cmd_export_stats, filters=PRIVATE))
     app.add_handler(CommandHandler("bugs", bugs.cmd_bugs, filters=PRIVATE))
@@ -84,6 +90,8 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(review.on_review_callback, pattern=r"^rv:"))
     app.add_handler(CallbackQueryHandler(review.on_remember_callback, pattern=r"^mem:"))
     app.add_handler(CallbackQueryHandler(practice.on_practice_callback, pattern=r"^pr:"))
+    app.add_handler(CallbackQueryHandler(topics.on_topics_callback, pattern=r"^tq:"))
+    app.add_handler(CallbackQueryHandler(reminders.on_remind_callback, pattern=r"^rm:"))
     app.add_handler(CallbackQueryHandler(ingest.on_forward_callback, pattern=r"^lsn:"))
 
     app.add_handler(MessageHandler(PRIVATE & filters.PHOTO, picture.on_photo))
