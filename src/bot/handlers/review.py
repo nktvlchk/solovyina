@@ -482,6 +482,9 @@ async def _grade(update: Update, context: ContextTypes.DEFAULT_TYPE, card_id: in
     if updated is None:
         await query.answer("Вже оцінено.")
         return
+    from bot.handlers.topics import mark_practice
+
+    mark_practice(svc, uid)
     name = GRADE_NAMES[grade]
     stats = _stats(context)
     stats[name] = stats.get(name, 0) + 1

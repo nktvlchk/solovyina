@@ -41,7 +41,12 @@ did I get wrong".
 6. **🎯 Тренування** (`/practice`) → up to five of those cards, answered by
    typing. A match counts as Good; anything else shows the right answer and
    stays due for later. `/progress` is the last 7 days.
-7. Any other message is translated (uk ⇄ ru). Every reply names the source
+7. **📚 Теми** (`/topics`) → words and rules from the class lessons, by topic
+   (#медицина, #кольори…): up to eight one-tap questions, a progress bar per
+   topic, and «На сьогодні все ✅» at the end. For members of the class chat.
+8. `/remind` → an opt-in daily reminder at a chosen hour that pauses itself
+   when it keeps being ignored.
+9. Any other message is translated (uk ⇄ ru). Every reply names the source
    it actually came from.
 
 ## Features (what the code really does)
@@ -56,6 +61,10 @@ did I get wrong".
 | "Мої помилки" (`/mistakes`) | corrections you confirmed as errors |
 | Review cards (`/review`) | Anki-like again / hard / good / easy. Deck = confirmed mistakes + words saved with 📌 or `/remember` |
 | Practice (`/practice`, `/progress`) | Up to five typed answers from cards that are due, ordered toward frequent error types. The log stores only right/wrong |
+| Topics (`/topics`, "📚 Теми") | One-tap quizzes over the class deck, grouped by the card's hashtag. A word is asked by its meaning or the other way round (2–4 options), a rule by its ❌/✅ pair. A session opens with something the user already got right, then missed words, new ones and known ones (oldest first): 8 questions, 5 for a first session or after a pause of 14+ days. Two right answers in a row = mastered. Only a hash of the item and right/wrong counts are stored, never the lesson text. Open to `ADMIN_IDS`, `TEACHER_IDS` and members of `DRIP_CHAT_ID` (checked with getChatMember) |
+| Weekly goal | 3 days with any practice (topics, `/practice`, `/review`) per Monday–Sunday week, shown with the streak in weeks in `/topics`, `/progress` and after each session. A streak has one freeze: one missed week keeps it; the freeze comes back after 3 weeks that met the goal |
+| Reminders (`/remind`) | Opt-in, 9:00 / 13:00 / 19:00 (`DRIP_TZ`). At most one a day, never on a day the user already practised or once the weekly goal is met; names the topic of homework added in the last days. After 3 ignored reminders in a row they pause themselves and say so once |
+| `/quiz [#тема]` in the class chat | Posts one anonymous quiz poll from the class deck, with a button that opens `/topics` in the bot. Only in `DRIP_CHAT_ID` and only when someone sends the command: the bot never posts there on its own |
 | "Поясни слово" (`/explain`) | Ukrainian dictionary-style definition of a word or short expression, with part of speech, stress, example and synonyms; never a Russian translation |
 | Photo in a private chat | Claude reads one image and explains the Ukrainian words on it. The file and caption are not stored |
 | Class deck (forward, `/learn`, teacher posts) | An admin forwards the homework to the bot (the teacher's own message goes in at once, anything else asks first), or the teacher's post is picked up in the class chat if the bot can see it. Words and rules become cards in the private gist, dated from tomorrow, so `drip.py` sends them as new the next day. Other chat is ignored, and duplicates are skipped. The bot does not reply in the class chat |
@@ -66,12 +75,14 @@ did I get wrong".
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days |
 
 Commands: `/start`, `/help`, `/tr`, `/say`, `/check`, `/explain`, `/mistakes`,
-`/review`, `/practice`, `/progress`, `/remember`, `/direction`, `/privacy`, `/delete_my_data`, `/about`,
+`/review`, `/practice`, `/progress`, `/topics`, `/remind`, `/remember`, `/direction`, `/privacy`,
+`/delete_my_data`, `/about`,
 `/stats`, `/bugs`, `/export_bugs` (admin).
 
 **In group chats** the bot stays silent unless asked: it ignores ordinary
 messages and answers only `/tr` (translate the text after the command, or the
-message you reply to), `/check`, `/say` and `/explain`. The optional `drip.py` worker can
+message you reply to), `/check`, `/say`, `/explain` and, in the class chat only,
+`/quiz`. The optional `drip.py` worker can
 post study cards into the same group once a day, at a time drawn at random
 inside a daily window.
 
@@ -83,7 +94,8 @@ src/bot/
   handlers/                       Telegram only: common, translation, modes,
                                   correction, feedback, review, admin
   services/                       business logic: dictionary, translation chain,
-                                  correction, tts, limits
+                                  correction, tts, limits, class deck, topics
+                                  (quiz items, sessions), habits (weekly goal)
   providers/                      external APIs: wiktionary, mymemory, anthropic
                                   (shared HTTP helper with timeouts/retries)
   storage/                        SQLite + repositories
@@ -169,6 +181,9 @@ provider's variables, never in the repository.
   fragment or word, the answer, and when it is due); a product-analytics
   log of actions (feature, source, direction, success, latency, text length,
   rating) under a salted pseudonymous key, never the Telegram ID or the text;
+  topic quiz results as a hash of the word or rule plus right/wrong counts
+  (never the word itself); the dates of practice days; the reminder hour, if
+  reminders are on;
   aggregated counters; reports from the "🐞 Помилка" button (only when it is
   pressed): the request, the bot's answer and the user's comment — for photos
   only the answer, never the image or caption.

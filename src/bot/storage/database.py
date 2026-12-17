@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -126,6 +126,36 @@ CREATE TABLE IF NOT EXISTS bug_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_user ON bug_reports(user_id);
+
+-- Topic quiz results per item of the class deck. item_key is a hash of the
+-- word or rule title: lesson text never reaches this database.
+CREATE TABLE IF NOT EXISTS quiz_progress (
+    user_id INTEGER NOT NULL,
+    item_key TEXT NOT NULL,
+    right_count INTEGER NOT NULL DEFAULT 0,
+    wrong_count INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    last_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, item_key)
+);
+
+-- Days (bot's local date) with at least one practice answer, for the weekly goal.
+CREATE TABLE IF NOT EXISTS activity_days (
+    user_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
+
+-- Opt-in practice reminders. ignored counts reminders in a row that were not
+-- followed by practice that day; enough of them pause the reminders.
+CREATE TABLE IF NOT EXISTS reminders (
+    user_id INTEGER PRIMARY KEY,
+    hour INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    ignored INTEGER NOT NULL DEFAULT 0,
+    last_sent_day TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 -- Aggregated counters only. Never per-user, never message text.
 CREATE TABLE IF NOT EXISTS metrics_daily (

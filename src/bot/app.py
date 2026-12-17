@@ -21,6 +21,7 @@ from bot.services.translation import TranslationService
 from bot.services.tts import TtsService
 from bot.storage.database import Database
 from bot.storage.repositories import (
+    ActivityRepository,
     AnalyticsRepository,
     BugReportsRepository,
     CardsRepository,
@@ -29,6 +30,8 @@ from bot.storage.repositories import (
     MetricsRepository,
     PracticeLogRepository,
     PrivacyRepository,
+    QuizProgressRepository,
+    RemindersRepository,
     SavedWordsRepository,
     SettingsRepository,
 )
@@ -79,6 +82,10 @@ class Services:
     text_cache: TextCache = field(default_factory=TextCache)
     http_client: object = None
     deck: object = None
+    quiz_progress: QuizProgressRepository | None = None
+    activity: ActivityRepository | None = None
+    reminders: RemindersRepository | None = None
+    topic_deck: object = None  # DeckCache over `deck`, made on first use
 
 
 def _deck_editor(settings: Settings, db: Database):
@@ -147,6 +154,9 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
         analytics=AnalyticsRepository(db),
         bug_reports=BugReportsRepository(db),
         deck=_deck_editor(settings, db),
+        quiz_progress=QuizProgressRepository(db),
+        activity=ActivityRepository(db),
+        reminders=RemindersRepository(db),
     )
 
 
@@ -169,12 +179,16 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
     async def post_init(app: Application) -> None:
         app.bot_data["retention_task"] = asyncio.create_task(_retention_loop(services))
+        from bot.handlers.reminders import reminder_loop
+
+        app.bot_data["reminder_task"] = asyncio.create_task(reminder_loop(app.bot, services))
         await app.bot.set_my_commands(COMMANDS)
 
     async def post_shutdown(app: Application) -> None:
-        task = app.bot_data.get("retention_task")
-        if task:
-            task.cancel()
+        for name in ("retention_task", "reminder_task"):
+            task = app.bot_data.get(name)
+            if task:
+                task.cancel()
         if services.http_client is not None:
             await services.http_client.aclose()
         services.db.close()
@@ -202,7 +216,9 @@ COMMANDS = [
     ("mistakes", "Мої помилки"),
     ("review", "Повторити картки"),
     ("practice", "Тренування: до п'яти відповідей"),
+    ("topics", "Слова з уроків: тренування за темами"),
     ("progress", "Прогрес за тиждень"),
+    ("remind", "Нагадування потренуватися"),
     ("remember", "Запам'ятати слово"),
     ("direction", "Напрям перекладу"),
     ("privacy", "Які дані обробляються"),

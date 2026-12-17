@@ -1,0 +1,501 @@
+"""📚 Теми: items from the class deck, session order, one-tap answers, access and privacy."""
+
+import random
+from datetime import date, timedelta
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import drip
+import pytest
+
+from bot.handlers import common, topics, translation
+from bot.services.deck import DeckEditor, load_cards
+from bot.services.topics import (
+    NO_TOPIC,
+    DeckCache,
+    RuleItem,
+    VocabItem,
+    bar,
+    extract_items,
+    make_poll,
+    make_question,
+    pick_session,
+    progress,
+    recent_topics,
+    score,
+)
+from bot.services.topics import topics as topic_list
+from bot.storage.repositories import DeckBatchRepository, ItemStats
+from tests.conftest import make_context, make_update
+
+DECK = """# deck
+<!-- CARDS_START -->
+
+---
+
+🧠 R01 · Кличний відмінок
+
+Звертаючись до людини, ставимо ім'я у кличний відмінок.
+
+❌ Олена, привіт!
+✅ Олено, привіт!
+
+#правило #кличний
+
+---
+
+<!-- V01 -->
+📚 Кольори
+
+1. блаки́тний — світлий синій колір, як ясне небо.
+2. си́ній — колір між блакитним і фіолетовим.
+3. жо́втий — колір сонця.
+4. зеле́ний — колір трави.
+
+#слова #кольори
+
+---
+
+<!-- R02 -->
+🧠 Правило без прикладу
+
+Просто текст правила.
+
+#правило #інше
+
+---
+
+<!-- V02 2026-12-17 -->
+📚 Медицина
+
+1. лі́кар — людина, яка лікує.
+2. лі́ки — те, що допомагає одужати.
+3. апте́ка — місце, де продають ліки.
+
+#слова #медицина
+
+---
+
+<!-- P01 2026-12-18 -->
+🔁 Повторюємо складне
+📚 Медицина
+
+1. лі́кар — людина, яка лікує.
+
+#слова #медицина
+
+<!-- CARDS_END -->
+"""
+WORDS = ("блаки́тний", "си́ній", "жо́втий", "зеле́ний", "лі́кар", "лі́ки", "апте́ка", "Олено")
+
+
+class MemoryDeck:
+    def __init__(self, text: str):
+        self.text = text
+        self.reads = 0
+
+    async def read(self) -> str:
+        self.reads += 1
+        return self.text
+
+    async def write(self, text: str) -> None:
+        self.text = text
+
+
+class FakeBot:
+    def __init__(self, status: str = "left", username: str = "solovyinamova_bot"):
+        self.status = status
+        self.username = username
+        self.polls: list[dict] = []
+        self.member_checks = 0
+
+    async def get_chat_member(self, chat_id, user_id):
+        self.member_checks += 1
+        return SimpleNamespace(status=self.status, is_member=False)
+
+    async def send_poll(self, **kwargs):
+        self.polls.append(kwargs)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_rng(monkeypatch):
+    monkeypatch.setattr(topics, "make_rng", lambda: random.Random(7))
+
+
+def _items():
+    return extract_items(load_cards(DECK))
+
+
+def _svc(make_services, **settings):
+    settings.setdefault("ADMIN_IDS", "1")
+    svc = make_services(**settings)
+    svc.deck = DeckEditor(
+        MemoryDeck(DECK), DeckBatchRepository(svc.db), date(2026, 10, 8), ZoneInfo("Europe/Lisbon")
+    )
+    return svc
+
+
+def _ctx(svc, bot=None, **kwargs):
+    ctx = make_context(svc, **kwargs)
+    ctx.bot = bot or FakeBot()
+    return ctx
+
+
+# ------------------------------------------------------------------ deck items
+
+
+def test_items_come_from_word_lists_and_rule_pairs_only():
+    items = _items()
+    words = [item.word for item in items if isinstance(item, VocabItem)]
+    assert words == ["блаки́тний", "си́ній", "жо́втий", "зеле́ний", "лі́кар", "лі́ки", "апте́ка"]
+    rules = [item for item in items if isinstance(item, RuleItem)]
+    assert len(rules) == 1
+    rule = rules[0]
+    assert (rule.title, rule.wrong, rule.right, rule.topic) == (
+        "Кличний відмінок",
+        "Олена, привіт!",
+        "Олено, привіт!",
+        "кличний",
+    )
+    assert "кличний відмінок" in rule.body and "#" not in rule.body
+    # A repeat copy (P01) does not add a second «лікар».
+    assert len({item.key for item in items}) == len(items)
+
+
+def test_topics_newest_lesson_first_and_no_topic_last():
+    items = [*_items(), VocabItem("k", NO_TOPIC, "слово", "щось")]
+    assert [name for name, _ in topic_list(items)] == ["медицина", "кольори", "кличний", NO_TOPIC]
+    assert dict(topic_list(items))["кольори"] == 4
+
+
+def test_recent_topics_are_dated_homework():
+    cards = load_cards(DECK)
+    assert recent_topics(cards, date(2026, 12, 18)) == ["медицина"]
+    assert recent_topics(cards, date(2026, 12, 25)) == []
+
+
+def test_progress_and_bar():
+    items = _items()
+    stats = {items[0].key: ItemStats(2, 0, 2, "2026-12-01 00:00:00")}
+    assert progress(items, stats) == (1, len(items))
+    assert bar(0) == "░" * 8
+    assert bar(0.01) == "▓" + "░" * 7
+    assert bar(1) == "▓" * 8
+    # One right answer is half the way to «засвоєно».
+    half = {item.key: ItemStats(1, 0, 1, "2026-12-01 00:00:00") for item in items}
+    assert score(items, half) == 0.5
+    assert score(items, {}) == 0 and score([], half) == 0
+
+
+def test_session_opens_with_a_known_item_then_missed_then_new():
+    items = _items()
+    known, missed = items[2], items[3]
+    stats = {
+        known.key: ItemStats(3, 0, 3, "2026-12-01 00:00:00"),
+        missed.key: ItemStats(1, 2, 0, "2026-12-02 00:00:00"),
+    }
+    session = pick_session(items, stats, 5, random.Random(1))
+    assert session[0] == known
+    assert session[1] == missed
+    assert len(session) == 5 and len({item.key for item in session}) == 5
+    # Mastered items come last: with room for everything they close the session.
+    whole = pick_session(items, stats, 50, random.Random(1))
+    assert len(whole) == len(items)
+    assert pick_session([], stats, 5, random.Random(1)) == []
+
+
+def test_returning_users_get_two_easy_items_first():
+    items = _items()
+    stats = {item.key: ItemStats(1, 0, 1, "2026-01-01 00:00:00") for item in items[:3]}
+    session = pick_session(items, stats, 5, random.Random(3), easy_first=2)
+    assert {item.key for item in session[:2]} <= set(stats)
+
+
+def test_questions_have_one_right_option():
+    items = _items()
+    rng = random.Random(5)
+    for item in items:
+        question = make_question(item, items, rng)
+        assert question is not None
+        assert 2 <= len(question.options) <= 4
+        assert len(question.options) == len(question.buttons)
+        right = item.right if isinstance(item, RuleItem) else None
+        if right:
+            assert question.options[question.correct] == right
+        else:
+            assert question.options[question.correct] in (item.word, item.note)
+        assert len({option.lower() for option in question.options}) == len(question.options)
+
+
+def test_no_question_without_a_fair_wrong_option():
+    lonely = [VocabItem("a", "тема", "слово", "значення")]
+    assert make_question(lonely[0], lonely, random.Random(1)) is None
+
+
+def test_poll_fits_telegram_limits():
+    items = _items()
+    for seed in range(20):
+        poll = make_poll(items, random.Random(seed))
+        assert poll is not None
+        assert len(poll.question) <= 300 and len(poll.explanation) <= 200
+        assert 2 <= len(poll.options) <= 4 and all(len(option) <= 100 for option in poll.options)
+        assert 0 <= poll.correct < len(poll.options)
+    only = make_poll(items, random.Random(1), "медицина")
+    assert only.options[only.correct] in ("лі́кар", "лі́ки", "апте́ка")
+    long_rule = RuleItem("r", "t", "Довге", "", "а" * 120, "б" * 120)
+    assert make_poll([long_rule], random.Random(1)) is None
+
+
+async def test_deck_cache_reads_once_per_ttl_and_survives_a_failure():
+    clock = [0.0]
+    calls = []
+
+    async def read():
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("github down")
+        return load_cards(DECK)
+
+    cache = DeckCache(read, ttl=10, clock=lambda: clock[0])
+    first = await cache.items()
+    await cache.items()
+    assert len(calls) == 1
+    clock[0] = 11
+    assert await cache.items() == first  # failed read: last good copy
+    assert len(calls) == 2
+    cache.forget()
+    await cache.items()
+    assert len(calls) == 3
+
+
+# -------------------------------------------------------------------- flow
+
+
+async def test_topics_button_opens_the_menu_for_an_admin(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    update = make_update("📚 Теми")
+    await translation.on_text(update, ctx)
+    sent = update.effective_message.sent[-1]
+    assert "Теми з уроків" in sent["text"]
+    labels = [button.text for row in sent["reply_markup"].inline_keyboard for button in row]
+    assert labels[0] == "#медицина · 0/3"
+    assert labels[-1] == "🔀 Усе впереміш"
+    assert ctx.user_data[topics.MENU][0] == "медицина"
+
+
+async def test_class_members_get_in_and_others_do_not(make_services):
+    svc = _svc(make_services, DRIP_CHAT_ID="-100500")
+    outsider = make_update("/topics", user_id=2)
+    bot = FakeBot(status="left")
+    ctx = _ctx(svc, bot)
+    await topics.cmd_topics(outsider, ctx)
+    assert "лише учасникам чату класу" in outsider.effective_message.sent[-1]["text"]
+    member = make_update("/topics", user_id=3)
+    await topics.cmd_topics(member, _ctx(svc, FakeBot(status="member")))
+    assert "Теми з уроків" in member.effective_message.sent[-1]["text"]
+    # The answer is cached: no second getChatMember call for the outsider.
+    await topics.cmd_topics(make_update("/topics", user_id=2), ctx)
+    assert bot.member_checks == 1
+
+
+async def test_without_class_chat_only_admins(make_services):
+    svc = _svc(make_services)
+    update = make_update("/topics", user_id=2)
+    await topics.cmd_topics(update, _ctx(svc, FakeBot(status="member")))
+    assert "лише учасникам" in update.effective_message.sent[-1]["text"]
+
+
+async def test_menu_without_deck_says_so(make_services):
+    svc = make_services(ADMIN_IDS="1")
+    update = make_update("/topics")
+    await topics.cmd_topics(update, _ctx(svc))
+    assert "не налаштовано" in update.effective_message.sent[-1]["text"]
+
+
+async def test_full_session_records_progress_and_ends_with_a_summary(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    await topics.cmd_topics(make_update("/topics"), ctx)
+    pick = make_update(callback="tq:t:0")
+    await topics.on_topics_callback(pick, ctx)
+    first = pick.effective_message.sent[-1]
+    assert "#медицина" in first["text"] and "1/3" in first["text"]  # first time: short session
+    session = ctx.user_data[topics.SESSION]
+    last = None
+    for index in range(len(session["questions"])):
+        question = session["questions"][index]
+        last = make_update(callback=f"tq:a:{session['id']}:{index}:{question.correct}")
+        await topics.on_topics_callback(last, ctx)
+        assert last.callback_query.answers[-1] == "✅ Так!"
+        assert "✅" in last.callback_query.edited_text[-1]
+    summary = last.effective_message.sent[-1]["text"]
+    assert "На сьогодні все" in summary and "Вірно: 3 з 3" in summary
+    assert "▓▓▓▓░░░░ засвоєно 0/3" in summary  # three right answers: half way
+    assert "Цей тиждень: ●○○ 1/3 дні" in summary
+    assert topics.SESSION not in ctx.user_data
+    stats = svc.quiz_progress.stats(1)
+    assert len(stats) == 3 and all(s.right == 1 and s.streak == 1 for s in stats.values())
+    assert len(svc.activity.days(1, date(2000, 1, 1))) == 1
+
+
+async def test_wrong_answer_shows_the_right_one_and_resets_the_streak(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    await topics.on_topics_callback(make_update(callback="tq:t:all"), ctx)
+    session = ctx.user_data[topics.SESSION]
+    question = session["questions"][0]
+    wrong = (question.correct + 1) % len(question.options)
+    tap = make_update(callback=f"tq:a:{session['id']}:0:{wrong}")
+    await topics.on_topics_callback(tap, ctx)
+    edited = tap.callback_query.edited_text[-1]
+    assert "Ви обрали" in edited and "Правильно" in edited
+    assert svc.quiz_progress.stats(1)[question.key].streak == 0
+    # The next question follows at once.
+    assert "2/" in tap.effective_message.sent[-1]["text"]
+
+
+async def test_double_tap_counts_once(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    await topics.on_topics_callback(make_update(callback="tq:t:all"), ctx)
+    session = ctx.user_data[topics.SESSION]
+    data = f"tq:a:{session['id']}:0:{session['questions'][0].correct}"
+    await topics.on_topics_callback(make_update(callback=data), ctx)
+    again = make_update(callback=data)
+    await topics.on_topics_callback(again, ctx)
+    assert again.callback_query.answers[-1] == "Це питання вже закрите."
+    assert sum(s.right for s in svc.quiz_progress.stats(1).values()) == 1
+
+
+async def test_buttons_from_an_old_session_do_nothing(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    await topics.on_topics_callback(make_update(callback="tq:t:all"), ctx)
+    old = ctx.user_data[topics.SESSION]["id"]
+    await topics.on_topics_callback(make_update(callback="tq:t:all"), ctx)
+    stale = make_update(callback=f"tq:a:{old}:0:0")
+    await topics.on_topics_callback(stale, ctx)
+    assert stale.callback_query.answers[-1] == "Це питання вже закрите."
+    assert svc.quiz_progress.stats(1) == {}
+
+
+async def test_returning_user_gets_a_short_easy_session(make_services):
+    svc = _svc(make_services)
+    old = date.today() - timedelta(days=30)
+    svc.activity.mark(1, old)
+    for item in _items()[:2]:
+        svc.quiz_progress.record(1, item.key, True)
+    ctx = _ctx(svc)
+    update = make_update(callback="tq:t:all")
+    await topics.on_topics_callback(update, ctx)
+    assert "З поверненням" in update.callback_query.edited_text[-1]
+    session = ctx.user_data[topics.SESSION]
+    assert len(session["questions"]) == 5
+    known = {item.key for item in _items()[:2]}
+    assert {q.key for q in session["questions"][:2]} == known
+
+
+async def test_no_lesson_text_is_stored(make_services):
+    svc = _svc(make_services)
+    ctx = _ctx(svc)
+    await topics.on_topics_callback(make_update(callback="tq:t:all"), ctx)
+    session = ctx.user_data[topics.SESSION]
+    for index, question in enumerate(session["questions"]):
+        await topics.on_topics_callback(
+            make_update(callback=f"tq:a:{session['id']}:{index}:{question.correct}"), ctx
+        )
+    dump = []
+    for table in svc.db.query("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        dump.append(str([dict(row) for row in svc.db.query(f"SELECT * FROM {table['name']}")]))
+    text = "\n".join(dump)
+    for word in WORDS:
+        assert word not in text and word.replace("\u0301", "") not in text
+
+
+async def test_delete_my_data_removes_quiz_results_days_and_reminders(make_services):
+    svc = _svc(make_services)
+    svc.quiz_progress.record(1, "abc", True)
+    svc.activity.mark(1, date(2026, 12, 17))
+    svc.reminders.set_hour(1, 9)
+    counts = svc.privacy.delete_user(1)
+    assert counts["quiz_progress"] == counts["activity_days"] == counts["reminders"] == 1
+    assert svc.quiz_progress.stats(1) == {}
+    assert svc.activity.last_day(1) is None
+    assert svc.reminders.get(1) is None
+
+
+async def test_practice_and_review_also_count_as_practice_days(make_services):
+    from bot.services.review import ASK_MEAN
+
+    svc = _svc(make_services)
+    svc.cards.save_word(1, ASK_MEAN, "кіт", "кот")
+    ctx = _ctx(svc)
+    await translation.on_text(make_update("🎯 Тренування"), ctx)
+    await translation.on_text(make_update("кот"), ctx)
+    assert svc.activity.last_day(1) is not None
+
+
+async def test_deep_link_from_the_class_chat_opens_topics(make_services):
+    svc = _svc(make_services)
+    update = make_update("/start topics")
+    await common.cmd_start(update, _ctx(svc, args=["topics"]))
+    assert "Теми з уроків" in update.effective_message.sent[-1]["text"]
+
+
+# --------------------------------------------------------------- class chat
+
+
+def _group(update, chat_id):
+    update.effective_chat = SimpleNamespace(id=chat_id, type="supergroup")
+    update.effective_message.sender_chat = None
+    return update
+
+
+async def test_quiz_in_the_class_chat_posts_one_anonymous_poll(make_services):
+    svc = _svc(make_services, DRIP_CHAT_ID="-100500")
+    bot = FakeBot()
+    update = _group(make_update("/quiz #медицина", user_id=9), -100500)
+    await topics.cmd_quiz(update, _ctx(svc, bot))
+    assert len(bot.polls) == 1
+    poll = bot.polls[0]
+    assert poll["is_anonymous"] is True and poll["type"] == "quiz"
+    assert poll["options"][poll["correct_option_id"]] in ("лі́кар", "лі́ки", "апте́ка")
+    assert poll["reply_markup"].inline_keyboard[0][0].url.endswith("?start=topics")
+    assert update.effective_message.sent == []
+
+
+async def test_quiz_refuses_other_groups_and_unknown_topics(make_services):
+    svc = _svc(make_services, DRIP_CHAT_ID="-100500")
+    bot = FakeBot()
+    elsewhere = _group(make_update("/quiz", user_id=9), -100777)
+    await topics.cmd_quiz(elsewhere, _ctx(svc, bot))
+    assert "лише в чаті класу" in elsewhere.effective_message.sent[-1]["text"]
+    unknown = _group(make_update("/quiz #космос", user_id=9), -100500)
+    await topics.cmd_quiz(unknown, _ctx(svc, bot))
+    assert "немає" in unknown.effective_message.sent[-1]["text"]
+    assert bot.polls == []
+
+
+async def test_new_homework_shows_up_in_topics_at_once(make_services):
+    from bot.handlers import ingest
+
+    svc = _svc(make_services)
+    cache = topics.deck_cache(svc)
+    await cache.items()
+    reads = svc.deck.store.reads
+    added = SimpleNamespace(ids=("V03",), first_day=date(2026, 12, 18), last_day=date(2026, 12, 18), total=6)
+
+    async def add(drafts):
+        return added
+
+    svc.deck.add = add
+    update = make_update("x")
+    await ingest._publish(update, make_context(svc), ("draft",), private=True)
+    await cache.items()
+    assert svc.deck.store.reads == reads + 1
+
+
+def test_drip_is_untouched():
+    # The class deck format is still drip.py's: topics only read it.
+    assert drip.parse_deck(DECK)

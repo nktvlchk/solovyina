@@ -87,6 +87,10 @@ def format_report(svc, uid: int, *, good: int | None = None, again: int | None =
         labels = [TYPE_LABELS.get(name, name) for name, _count in profile[:3]]
         lines.append("Найчастіше: " + ", ".join(labels) + ".")
     lines.append(f"Ще на сьогодні: {due}." if due else "На сьогодні все.")
+    if svc.activity is not None:
+        from bot.handlers.topics import week_line
+
+        lines += ["", esc_line(week_line(svc, uid))]
     return "\n".join(lines)
 
 
@@ -158,6 +162,9 @@ async def _apply(
     uid = user_id(update)
     svc.cards.grade(uid, card.id, GRADE_GOOD if ok else GRADE_AGAIN)
     svc.practice.record(uid, ok)
+    from bot.handlers.topics import mark_practice
+
+    mark_practice(svc, uid)
     if ok:
         session["good"] = int(session.get("good", 0)) + 1
     else:
