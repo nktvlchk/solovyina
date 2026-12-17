@@ -206,6 +206,11 @@ def topics(items: list[Item]) -> list[tuple[str, int]]:
     return [(name, counts[name]) for name in ordered]
 
 
+def round_key(topic: str | None) -> str:
+    """Key of a topic's round in SQLite: a hash, not the topic's name."""
+    return _key("round", topic or "*")
+
+
 def mastered(stats: ItemStats | None) -> bool:
     return stats is not None and stats.streak >= MASTERED_STREAK
 

@@ -22,6 +22,7 @@ from bot.services.topics import (
     pick_session,
     progress,
     recent_topics,
+    round_key,
     score,
 )
 from bot.services.topics import topics as topic_list
@@ -330,7 +331,8 @@ async def test_full_session_records_progress_and_ends_with_a_summary(make_servic
         assert last.callback_query.answers[-1] == "✅ Так!"
         assert "✅" in last.callback_query.edited_text[-1]
     summary = last.effective_message.sent[-1]["text"]
-    assert "На сьогодні все" in summary and "Вірно: 3 з 3" in summary
+    # The topic has three words, so this session is the whole round.
+    assert "Тему пройдено" in summary and "Вірно: 3 з 3" in summary
     assert "▓▓▓▓░░░░ засвоєно 0/3" in summary  # three right answers: half way
     assert "Цей тиждень: ●○○ 1/3 дні" in summary
     assert topics.SESSION not in ctx.user_data
@@ -499,3 +501,118 @@ async def test_new_homework_shows_up_in_topics_at_once(make_services):
 def test_drip_is_untouched():
     # The class deck format is still drip.py's: topics only read it.
     assert drip.parse_deck(DECK)
+
+
+# ------------------------------------------------------------------- rounds
+
+ROUND_DECK = DECK.replace(
+    "<!-- CARDS_END -->",
+    "\n".join(
+        f"---\n\n<!-- V{10 + n} -->\n📚 Тіло {n}\n\n"
+        + "\n".join(f"{i + 1}. тіло{n * 5 + i} — частина тіла номер {n * 5 + i}" for i in range(5))
+        + "\n\n#слова #тіло\n"
+        for n in range(4)
+    )
+    + "\n<!-- CARDS_END -->",
+)
+
+
+def _round_svc(make_services):
+    svc = _svc(make_services)
+    svc.deck.store.text = ROUND_DECK
+    return svc
+
+
+async def _play(ctx, update, *, right=True):
+    """Answer every question of the open session; return the summary update."""
+    session = ctx.user_data[topics.SESSION]
+    asked = []
+    last = update
+    for index in range(len(session["questions"])):
+        question = session["questions"][index]
+        asked.append(question.key)
+        option = question.correct if right else (question.correct + 1) % len(question.options)
+        last = make_update(callback=f"tq:a:{session['id']}:{index}:{option}")
+        await topics.on_topics_callback(last, ctx)
+    return last, asked
+
+
+async def test_a_topic_goes_round_without_repeats_in_chunks_of_eight(make_services):
+    svc = _round_svc(make_services)
+    svc.activity.mark(1, date.today())  # not a first-timer: full chunks of 8
+    ctx = _ctx(svc)
+    await topics.cmd_topics(make_update("/topics"), ctx)
+    assert ctx.user_data[topics.MENU][0] == "тіло"
+    seen: list[str] = []
+    last = make_update(callback="tq:t:0")
+    await topics.on_topics_callback(last, ctx)
+    for chunk in range(3):  # 20 words: 8 + 8 + 4
+        session = ctx.user_data[topics.SESSION]
+        assert len(session["questions"]) == (8 if chunk < 2 else 4)
+        last, asked = await _play(ctx, last)
+        seen += asked
+        summary = last.effective_message.sent[-1]
+        if chunk < 2:
+            assert f"Пройдено: {len(seen)} з 20" in summary["text"]
+            assert summary["reply_markup"].inline_keyboard[0][0].text == "▶️ Далі"
+            await topics.on_topics_callback(make_update(callback="tq:r"), ctx)
+    assert len(seen) == len(set(seen)) == 20  # every word once, no repeats
+    assert "Тему пройдено" in summary["text"]
+    assert summary["reply_markup"].inline_keyboard[0][0].text == "🔁 Ще коло"
+    # The next round starts again from the whole topic.
+    await topics.on_topics_callback(make_update(callback="tq:r"), ctx)
+    assert len(ctx.user_data[topics.SESSION]["questions"]) == 8
+
+
+async def test_missed_words_open_the_next_round(make_services):
+    svc = _round_svc(make_services)
+    svc.activity.mark(1, date.today())
+    ctx = _ctx(svc)
+    await topics.cmd_topics(make_update("/topics"), ctx)
+    await topics.on_topics_callback(make_update(callback="tq:t:0"), ctx)
+    missed = None
+    for chunk in range(3):
+        session = ctx.user_data[topics.SESSION]
+        first = session["questions"][0]
+        wrong = (first.correct + 1) % len(first.options)
+        if chunk == 0:
+            missed = first.key
+            await topics.on_topics_callback(make_update(callback=f"tq:a:{session['id']}:0:{wrong}"), ctx)
+        else:
+            await topics.on_topics_callback(
+                make_update(callback=f"tq:a:{session['id']}:0:{first.correct}"), ctx
+            )
+        for index in range(1, len(session["questions"])):
+            question = session["questions"][index]
+            await topics.on_topics_callback(
+                make_update(callback=f"tq:a:{session['id']}:{index}:{question.correct}"), ctx
+            )
+        await topics.on_topics_callback(make_update(callback="tq:r"), ctx)
+    keys = [q.key for q in ctx.user_data[topics.SESSION]["questions"]]
+    assert missed in keys[:2]  # right after the easy opener
+
+
+async def test_unanswered_questions_stay_in_the_round(make_services):
+    svc = _round_svc(make_services)
+    ctx = _ctx(svc)
+    await topics.cmd_topics(make_update("/topics"), ctx)
+    await topics.on_topics_callback(make_update(callback="tq:t:0"), ctx)
+    session = ctx.user_data[topics.SESSION]
+    first = session["questions"][0]
+    await topics.on_topics_callback(make_update(callback=f"tq:a:{session['id']}:0:{first.correct}"), ctx)
+    assert svc.quiz_rounds.asked(1, round_key("тіло")) == {first.key}
+
+
+async def test_next_after_a_restart_shows_the_menu(make_services):
+    svc = _round_svc(make_services)
+    ctx = _ctx(svc)
+    update = make_update(callback="tq:r")
+    await topics.on_topics_callback(update, ctx)
+    assert "Теми з уроків" in update.effective_message.sent[-1]["text"]
+
+
+async def test_delete_my_data_clears_rounds(make_services):
+    svc = _round_svc(make_services)
+    svc.quiz_rounds.add(1, round_key("тіло"), "abc")
+    assert svc.privacy.delete_user(1)["quiz_rounds"] == 1
+    assert svc.quiz_rounds.asked(1, round_key("тіло")) == set()

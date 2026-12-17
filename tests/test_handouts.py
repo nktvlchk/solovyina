@@ -106,7 +106,7 @@ def test_forced_tag_reads_a_leading_hashtag_only():
 def test_prompt_asks_for_every_word_and_one_topic():
     prompt = anthropic_provider.LESSON_SYSTEM
     assert "take EVERY word" in prompt and "1 to 40 cards" in prompt
-    assert '"topic"' in prompt and anthropic_provider.LESSON_PROMPT_VERSION == "lesson-v4"
+    assert '"topic"' in prompt and anthropic_provider.LESSON_PROMPT_VERSION == "lesson-v5"
     assert "without grammar labels" in prompt
     assert "<topics>\nмедицина, кольори\n</topics>" in anthropic_provider._topics_note(
         ["медицина", "кольори"]

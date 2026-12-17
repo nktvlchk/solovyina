@@ -37,6 +37,7 @@ from bot.services.topics import (
     progress,
     questions_word,
     recent_topics,
+    round_key,
     score,
     topics,
 )
@@ -198,7 +199,8 @@ async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit:
     lines += [
         esc_line(week_line(svc, uid)),
         "",
-        f"Оберіть тему: до {SESSION_SIZE} питань, відповідь — одним дотиком. "
+        f"Оберіть тему. Питання йдуть по колу без повторів, поки не пройдете всю тему, "
+        f"по {SESSION_SIZE} за підхід; відповідь — одним дотиком. "
         "Числа — скільки слів уже засвоєно (двічі поспіль вірно).",
     ]
     track(update, context, "topics")
@@ -233,7 +235,16 @@ async def start_session(
     first_time = last_day is None and not stats
     size = SHORT_SESSION if returning or first_time else SESSION_SIZE
     rng = make_rng()
-    chosen = pick_session(pool, stats, size, rng, easy_first=2 if returning else 1)
+    # A round: every item of the topic once, no repeats, then a new round
+    # that starts with the ones missed.
+    key = round_key(topic)
+    keys = {item.key for item in pool}
+    asked = svc.quiz_rounds.asked(uid, key) & keys
+    left = [item for item in pool if item.key not in asked]
+    if not left:
+        svc.quiz_rounds.reset(uid, key)
+        asked, left = set(), pool
+    chosen = pick_session(left, stats, size, rng, easy_first=2 if returning else 1)
     questions = [q for q in (make_question(item, items, rng) for item in chosen) if q is not None]
     if not questions:
         await _show(update, "У цій темі поки замало слів для вікторини. Оберіть іншу: /topics", edit=edit)
@@ -241,6 +252,7 @@ async def start_session(
     session = {
         "id": secrets.token_hex(3),
         "topic": topic,
+        "round": key,
         "questions": questions,
         "i": 0,
         "right": 0,
@@ -308,6 +320,7 @@ async def _answer(
     svc = services(context)
     uid = user_id(update)
     svc.quiz_progress.record(uid, question.key, ok)
+    svc.quiz_rounds.add(uid, session.get("round") or round_key(session["topic"]), question.key)
     first_today = mark_practice(svc, uid)
     if ok:
         session["right"] += 1
@@ -336,13 +349,26 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     svc = services(context)
     uid = user_id(update)
     total = len(session["questions"])
-    lines = ["✅ <b>На сьогодні все</b>", "", f"Вірно: {session['right']} з {total}."]
     try:
         items = await deck_cache(svc).items()
     except Exception:  # the summary must not fail because the deck did
         items = []
     topic = session["topic"]
     pool = [item for item in items if topic is None or item.topic == topic]
+    keys = {item.key for item in pool}
+    passed = len(svc.quiz_rounds.asked(uid, session.get("round") or round_key(topic)) & keys)
+    round_over = bool(pool) and passed >= len(pool)
+    if round_over:
+        lines = [
+            "🎉 <b>Тему пройдено!</b>",
+            "",
+            f"Вірно: {session['right']} з {total}. Усі {len(pool)} — у цьому колі.",
+            "Наступне коло почнеться зі слів, де були помилки.",
+        ]
+    else:
+        lines = ["✅ <b>Готово</b>", "", f"Вірно: {session['right']} з {total}."]
+        if pool:
+            lines.append(f"Пройдено: {passed} з {len(pool)}. Далі — нові, без повторів.")
     if pool:
         stats = svc.quiz_progress.stats(uid)
         done, count = progress(pool, stats)
@@ -356,7 +382,7 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     markup = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("🔁 Ще раз", callback_data="tq:r"),
+                InlineKeyboardButton("🔁 Ще коло" if round_over else "▶️ Далі", callback_data="tq:r"),
                 InlineKeyboardButton("📚 Інша тема", callback_data="tq:m"),
             ]
         ]
@@ -405,6 +431,9 @@ async def on_topics_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await show_menu(update, context)
         return
     if action == "r":
+        if LAST not in context.user_data:  # forgotten after a restart: let them pick again
+            await show_menu(update, context)
+            return
         await start_session(update, context, context.user_data.get(LAST))
         return
     if action == "new":
