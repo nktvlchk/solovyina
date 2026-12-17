@@ -80,6 +80,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("deck", ingest.cmd_deck, filters=PRIVATE))
     app.add_handler(CommandHandler("deck_undo", ingest.cmd_deck_undo, filters=PRIVATE))
     app.add_handler(CommandHandler("repeat", ingest.cmd_repeat, filters=PRIVATE))
+    app.add_handler(CommandHandler("retag", ingest.cmd_retag, filters=PRIVATE))
 
     app.add_handler(CallbackQueryHandler(common.on_delete_callback, pattern=r"^del:"))
     app.add_handler(CallbackQueryHandler(translation.on_direction_callback, pattern=r"^dir[01]:"))

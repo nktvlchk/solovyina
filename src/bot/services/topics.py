@@ -131,6 +131,16 @@ def extract_items(cards) -> list[Item]:
     return list(found.values())
 
 
+def card_topics(cards) -> list[str]:
+    """Every topic hashtag in the deck, the newest card's first."""
+    names: list[str] = []
+    for card in reversed(list(cards)):
+        name = _topic(card.text)
+        if name != NO_TOPIC and name not in names:
+            names.append(name)
+    return names
+
+
 def recent_topics(cards, today, days: int = 3) -> list[str]:
     """Topics of lesson cards dated from `days` ago on: homework that has just come in.
 

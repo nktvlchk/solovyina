@@ -15,6 +15,9 @@ days. A card's first day is either:
   * or, without a date, its place in the queue: the i-th undated card
     (0-based) goes out on day i after DRIP_START. Dated cards are not
     counted in that queue, so adding them never shifts the others.
+Cards whose id starts with T are for practice in the bot (📚 Теми) only:
+the bot adds them from long handouts, and this worker never sends them nor
+counts them in the queue.
 Everything due since the previous send day goes out together in a single
 message, so days without a send are caught up, never lost, and the chat
 gets one notification per send day. New cards always go in; reviews fill
@@ -81,6 +84,8 @@ API = "https://api.telegram.org/bot{token}/{method}"
 
 # Intervals in days: today, +4d, +10d, +21d, +45d.
 REPEAT_OFFSETS = [0, 4, 10, 21, 45]
+# Ids of cards that live only in the bot's topic practice (see the docstring).
+TOPIC_ONLY_PREFIX = "T"
 # A day's message holds every new card plus reviews up to this many cards in
 # total. Reviews are ranked by PRIORITY, so the 4-day one is skipped first —
 # it is the cheapest to lose.
@@ -350,6 +355,7 @@ def due_window(
     A window longer than one day catches up the days without a send. Every
     new card is included; reviews fill the rest up to MAX_PER_MESSAGE.
     """
+    cards = [card for card in cards if not card.id.startswith(TOPIC_ONLY_PREFIX)]
     new, reviews = [], []
     for card, intro in zip(cards, first_days(cards, start), strict=True):
         if card.first_day is None and not old_cards:
@@ -456,8 +462,10 @@ def main() -> None:
     start, end = config.window
     days = ",".join(name for name, number in WEEKDAYS.items() if number in config.days)
     log.info(
-        "deck: %s cards from %s | start %s | days %s | old cards %s | window %02d:%02d-%02d:%02d | tz %s",
+        "deck: %s cards (%s topic-only) from %s | start %s | days %s | old cards %s"
+        " | window %02d:%02d-%02d:%02d | tz %s",
         len(cards),
+        sum(1 for card in cards if card.id.startswith(TOPIC_ONLY_PREFIX)),
         "URL" if config.deck_url else config.deck_path.name,
         config.start,
         days,

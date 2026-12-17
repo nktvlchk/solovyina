@@ -6,6 +6,8 @@ Real class decks are not stored in this repository: host them privately
 A card without a date goes out by its place in the queue. Put a date after the
 id to choose the day it goes out as new, for example `<!-- V02 2026-12-17 -->`
 (the bot does this for homework from the class chat).
+Cards with ids starting with `T` (`<!-- T001 -->`) are for the bot's topic
+practice only: drip.py never sends them.
 
 <!-- CARDS_START -->
 

@@ -151,6 +151,17 @@ picks every card that carries it) puts cards back into the chat as new: shuffled
 header «🔁 Повторюємо складне». These repeats (`P01`, `P02`, …) have their own
 allowance and never push lesson cards back. `/deck_undo` removes the last batch.
 
+A handout can hold dozens of words. The model takes all of them (up to 40
+cards per message, PDFs up to 20 MB, photos up to 5 MB) under one topic, and
+reuses a topic the deck already has. To choose the topic yourself, send
+`/learn #медицина` first: it applies to everything you send or forward in the
+next 15 minutes. Only the first two cards of each batch are dated for the class
+chat; the others get ids `T001`, `T002`, … without a date. `drip.py` never sends
+`T` cards and does not count them in its queue; they are for 📚 Теми. So a big
+handout does not flood the chat. `/retag V133 V134 #свідомість #медицина`
+(admin, private) moves cards — by id, or every card with a hashtag — into the
+topic named last.
+
 `/deck` shows the current day, how many undated cards are still waiting, the
 next free day and the last batch. `/deck_undo` removes that batch.
 
