@@ -53,6 +53,43 @@ def _key(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
+_WORD = re.compile(r"[\w'’ʼ\u0301-]+", re.UNICODE)
+
+
+def _stems(word: str) -> list[str]:
+    """Roots of a word or phrase, enough to spot it inside an explanation."""
+    stems = []
+    for token in _WORD.findall(norm(word)):
+        token = token.strip("'-")
+        if len(token) >= 4:
+            stems.append(token[: max(4, len(token) - 3)])
+    return stems
+
+
+def gives_away(word: str, note: str) -> bool:
+    """True when the explanation contains the word itself (or its root)."""
+    stems = _stems(word)
+    return any(token.startswith(stem) for token in _WORD.findall(norm(note)) for stem in stems)
+
+
+def masked_note(word: str, note: str) -> str:
+    """The explanation with the word (and words of its root) replaced by "…"."""
+    stems = _stems(word)
+    if not stems:
+        return note
+
+    def hide(match: re.Match) -> str:
+        token = norm(match.group(0)).strip("'-")
+        return "…" if any(token.startswith(stem) for stem in stems) else match.group(0)
+
+    return _WORD.sub(hide, note)
+
+
+def _has_hint(word: str, note: str) -> bool:
+    """Something is left to guess from once the word itself is hidden."""
+    return any(len(token) >= 3 for token in _WORD.findall(masked_note(word, note).replace("…", " ")))
+
+
 @dataclass(frozen=True)
 class VocabItem:
     key: str
@@ -119,7 +156,7 @@ def extract_items(cards) -> list[Item]:
         if words:
             for match in words:
                 word, note = match.group(1).strip(), match.group(2).strip()
-                if norm(word) and note:
+                if norm(word) and note and _has_hint(word, note):
                     key = _key("v", norm(word))
                     found.pop(key, None)  # the newest card wins, and moves to the end
                     found[key] = VocabItem(key, topic, word, note)
@@ -356,7 +393,7 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
                 continue
             options = [*wrong, item.word]
             rng.shuffle(options)
-            prompt = f"Яке слово означає:\n\n<i>{_esc(item.note)}</i>"
+            prompt = f"Яке слово означає:\n\n<i>{_esc(masked_note(item.word, item.note))}</i>"
             return Question(
                 item.key,
                 prompt,
@@ -366,10 +403,11 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
                 f"<b>{_esc(item.word)}</b>",
                 f"{_esc(item.word)} — {_esc(item.note)}",
             )
-        wrong = _distractors(_vocab_pool(item, items, rng, "note"), item.note, 3, rng)
+        hint = masked_note(item.word, item.note)
+        wrong = _distractors(_vocab_pool(item, items, rng, "note"), hint, 3, rng)
         if not wrong:
             continue
-        options = [*wrong, item.note]
+        options = [*wrong, hint]
         rng.shuffle(options)
         listed = "\n".join(f"{LETTERS[i]}) {_esc(text)}" for i, text in enumerate(options))
         prompt = f"Що означає <b>{_esc(item.word)}</b>?\n\n{listed}"
@@ -378,7 +416,7 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
             prompt,
             tuple(options),
             LETTERS[: len(options)],
-            options.index(item.note),
+            options.index(hint),
             f"<b>{_esc(item.note)}</b>",
             "",
         )
@@ -418,7 +456,7 @@ def make_poll(items: list[Item], rng: random.Random, topic: str | None = None) -
             continue
         options = [*wrong, item.word]
         rng.shuffle(options)
-        question = _clip(f"📚 Яке слово означає: «{item.note}»?", POLL_QUESTION_LIMIT)
+        question = _clip(f"📚 Яке слово означає: «{masked_note(item.word, item.note)}»?", POLL_QUESTION_LIMIT)
         explanation = _clip(f"{item.word} — {item.note}", POLL_EXPLANATION_LIMIT)
         return Poll(question, tuple(options), options.index(item.word), explanation)
     return None

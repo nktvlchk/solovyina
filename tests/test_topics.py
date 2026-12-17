@@ -1,5 +1,6 @@
 """📚 Теми: items from the class deck, session order, one-tap answers, access and privacy."""
 
+import json
 import random
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -616,3 +617,67 @@ async def test_delete_my_data_clears_rounds(make_services):
     svc.quiz_rounds.add(1, round_key("тіло"), "abc")
     assert svc.privacy.delete_user(1)["quiz_rounds"] == 1
     assert svc.quiz_rounds.asked(1, round_key("тіло")) == set()
+
+
+# ------------------------------------------------------------ giveaway hints
+
+
+def test_hints_never_show_the_answer():
+    from bot.services.topics import gives_away, masked_note
+
+    assert gives_away("запаморочення", "головокружіння, запаморочення")
+    assert masked_note("запаморочення", "головокружіння, запаморочення") == "головокружіння, …"
+    assert not gives_away("лікар", "людина, яка лікує")
+    item = VocabItem("k", "медицина", "запаморочення", "головокружіння, запаморочення")
+    others = [VocabItem(f"o{i}", "медицина", f"слово{i}", f"інше пояснення {i}") for i in range(3)]
+    for seed in range(10):
+        question = make_question(item, [item, *others], random.Random(seed))
+        shown = question.prompt + " | " + " | ".join(question.options)
+        assert "головокружіння, …" in shown  # the hint, with the answer hidden
+        assert "головокружіння, запаморочення" not in shown
+
+
+def test_a_hint_that_is_only_the_word_is_not_a_question():
+    only = "📚 Т\n\n1. пахва — пахва\n2. шия — частина тіла\n\n#слова #тіло"
+    items = extract_items([drip.Card("V1", only)])
+    assert [item.word for item in items] == ["шия"]
+
+
+async def test_fix_notes_rewrites_only_giveaways(make_services):
+    from bot.handlers import ingest as ingest_handlers
+    from tests.conftest import FakeLLM
+
+    svc = make_services(llm=FakeLLM(), ANTHROPIC_API_KEY="k", ADMIN_IDS="1")
+    text = (
+        "# d\n<!-- CARDS_START -->\n\n---\n\n<!-- V1 2026-12-17 -->\n📚 Тіло\n\n"
+        "1. запаморочення — головокружіння, запаморочення\n2. лі́кар — людина, яка лікує\n\n"
+        "#слова #медицина\n\n<!-- CARDS_END -->\n"
+    )
+    svc.deck = DeckEditor(
+        MemoryDeck(text), DeckBatchRepository(svc.db), date(2026, 10, 8), ZoneInfo("Europe/Lisbon")
+    )
+    svc.translation.llm.notes = json.dumps(
+        {"notes": ["стан, коли все пливе перед очима"]}, ensure_ascii=False
+    )
+    update = make_update("/deck_fix_notes")
+    await ingest_handlers.cmd_deck_fix_notes(update, _ctx(svc))
+    assert svc.translation.llm.seen_pairs == [("запаморочення", "головокружіння, запаморочення")]
+    deck = svc.deck.store.text
+    assert "1. запаморочення — стан, коли все пливе перед очима" in deck
+    assert "2. лі́кар — людина, яка лікує" in deck and "<!-- V1 2026-12-17 -->" in deck
+    assert "Переписав 1 з 1" in update.effective_message.sent[-1]["text"]
+
+
+async def test_fix_notes_rejects_bad_rewrites(make_services):
+    from bot.services.notes import Weak, parse_notes
+
+    weak = [Weak("V1", "запаморочення", "головокружіння, запаморочення"), Weak("V1", "шия", "шия")]
+    raw = json.dumps(
+        {"notes": ["знову запаморочення", "частина тіла між головою і тулубом"]}, ensure_ascii=False
+    )
+    # The first still gives the answer away, so only the second is taken.
+    assert parse_notes(raw, weak) == {("V1", "шия"): "частина тіла між головою і тулубом"}
+    assert parse_notes(json.dumps({"notes": ["одне"]}), weak) == {}  # wrong count
+    assert parse_notes("не JSON", weak) == {}
+    russian = json.dumps({"notes": ["стан, когда всё кружится", "частина тіла"]}, ensure_ascii=False)
+    assert parse_notes(russian, weak) == {("V1", "шия"): "частина тіла"}  # «всё»: Russian letters
