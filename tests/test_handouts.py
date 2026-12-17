@@ -13,11 +13,12 @@ from bot.providers import anthropic as anthropic_provider
 from bot.services.deck import (
     TO_CHAT_PER_BATCH,
     DeckEditor,
+    expand_ids,
     load_cards,
     replace_cards,
     with_topic,
 )
-from bot.services.lesson_cards import forced_tag, parse_lesson
+from bot.services.lesson_cards import clean_item, forced_tag, parse_lesson
 from bot.storage.repositories import DeckBatchRepository
 from tests.conftest import FakeLLM, make_context, make_update
 
@@ -105,27 +106,83 @@ def test_forced_tag_reads_a_leading_hashtag_only():
 def test_prompt_asks_for_every_word_and_one_topic():
     prompt = anthropic_provider.LESSON_SYSTEM
     assert "take EVERY word" in prompt and "1 to 40 cards" in prompt
-    assert '"topic"' in prompt and anthropic_provider.LESSON_PROMPT_VERSION == "lesson-v3"
+    assert '"topic"' in prompt and anthropic_provider.LESSON_PROMPT_VERSION == "lesson-v4"
+    assert "without grammar labels" in prompt
     assert "<topics>\nмедицина, кольори\n</topics>" in anthropic_provider._topics_note(
         ["медицина", "кольори"]
     )
     assert anthropic_provider._topics_note([]) == ""
 
 
-async def test_lesson_calls_get_more_room_and_time(monkeypatch):
+def _provider(main="haiku", lesson="sonnet", fail=()):
     provider = anthropic_provider.AnthropicProvider.__new__(anthropic_provider.AnthropicProvider)
-    seen = {}
+    provider.model, provider.lesson_model = main, lesson
+    calls = []
 
-    async def fake_ask(system, user, max_tokens, timeout=None):
-        seen.update(max_tokens=max_tokens, timeout=timeout, user=user)
+    async def fake_ask(system, user, max_tokens, timeout=None, model=None):
+        calls.append({"model": model or main, "max_tokens": max_tokens, "timeout": timeout, "user": user})
+        if (model or main) in fail:
+            raise anthropic_provider.ProviderError("anthropic", "NotFoundError")
         return "{}"
 
     provider._ask = fake_ask
+    return provider, calls
+
+
+async def test_lessons_go_to_the_stronger_model_with_room_and_time():
+    provider, calls = _provider()
     await provider.lesson_cards("урок", topics=("медицина",))
-    assert seen["max_tokens"] >= 12000 and seen["timeout"] >= 120
-    assert "<topics>" in seen["user"]
+    assert calls[-1]["model"] == "sonnet" and calls[-1]["max_tokens"] >= 12000 and calls[-1]["timeout"] >= 120
+    assert "<topics>" in calls[-1]["user"]
     await provider.lesson_media(b"%PDF", "application/pdf", "", topics=())
-    assert "<topics>" not in seen["user"][-1]["text"]
+    assert calls[-1]["model"] == "sonnet" and "<topics>" not in calls[-1]["user"][-1]["text"]
+
+
+async def test_lesson_model_failure_falls_back_to_the_main_model():
+    provider, calls = _provider(fail=("sonnet",))
+    assert await provider.lesson_cards("урок") == "{}"
+    assert [call["model"] for call in calls] == ["sonnet", "haiku"]
+    same, same_calls = _provider(lesson="haiku", fail=("haiku",))
+    try:
+        await same.lesson_cards("урок")
+    except anthropic_provider.ProviderError:
+        pass
+    else:
+        raise AssertionError("expected ProviderError")
+    assert len(same_calls) == 1  # no pointless retry with the same model
+
+
+def test_lesson_model_setting():
+    from tests.conftest import make_settings
+
+    assert make_settings().llm_lesson_model == "claude-sonnet-5-5"
+    assert make_settings(LLM_LESSON_MODEL="claude-haiku-4-5-20251001").llm_lesson_model.startswith(
+        "claude-haiku"
+    )
+
+
+def test_gender_labels_move_from_the_word_to_the_note():
+    assert clean_item("волосся (n.)", "волосся на голові") == ("волосся", "волосся на голові (с. р.)")
+    assert clean_item("шия (f.)", "частина тіла") == ("шия", "частина тіла (ж. р.)")
+    assert clean_item("груди (pl.)", "передня частина тулуба") == ("груди", "передня частина тулуба (мн.)")
+    assert clean_item("лікар (ч. р.)", "той, хто лікує (ч. р.)") == ("лікар", "той, хто лікує (ч. р.)")
+    assert clean_item("прийти до тями", "опритомніти") == ("прийти до тями", "опритомніти")
+    drafts = parse_lesson(
+        json.dumps(
+            {
+                "topic": "тіло",
+                "cards": [
+                    {
+                        "type": "vocab",
+                        "title": "Тіло",
+                        "items": [{"word": "шия (f.)", "note": "частина тіла"}],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+    )
+    assert drafts[0].items == (("шия", "частина тіла (ж. р.)"),)
 
 
 # --------------------------------------------------------------------- deck
@@ -255,3 +312,36 @@ async def test_pdfs_up_to_20_mb_and_photos_up_to_5_mb():
     assert await ingest._download(FakeFile(6_000_000), ingest._MAX_PDF_BYTES) is not None
     assert await ingest._download(FakeFile(21_000_000), ingest._MAX_PDF_BYTES) is None
     assert await ingest._download(FakeFile(6_000_000)) is None  # photo limit by default
+
+
+# ------------------------------------------------------------------- remove
+
+
+def test_expand_ids_reads_ranges():
+    assert expand_ids(["V137-V140", "t001-003", "R5"]) == [
+        "V137",
+        "V138",
+        "V139",
+        "V140",
+        "T001",
+        "T002",
+        "T003",
+        "R5",
+    ]
+    assert expand_ids(["V140-V137"]) == ["V140-V137"]  # backwards: reported as not found
+    assert expand_ids(["T1-T9999"]) == ["T1-T9999"]  # too long a range is not expanded
+
+
+async def test_remove_cards_and_command(make_services):
+    svc, _llm, memory = _services(make_services, _handout(23))
+    await svc.deck.add(parse_lesson(_handout(23)), today=WED)
+    removed, missing = await svc.deck.remove(["V02-V03", "T001-T004"])
+    assert removed == ["V02", "V03", "T001", "T002", "T003"] and missing == ["T004"]
+    assert [card.id for card in load_cards(memory.text)] == ["R01", "V01"]
+    assert svc.deck.batches.get() == []
+    update = make_update("/deck_remove V01", user_id=5)
+    await ingest.cmd_deck_remove(update, make_context(svc))
+    assert "Прибрав з деки 1: V01" in update.effective_message.sent[-1]["text"]
+    empty = make_update("/deck_remove", user_id=5)
+    await ingest.cmd_deck_remove(empty, make_context(svc))
+    assert "/deck_remove V137-V140" in empty.effective_message.sent[-1]["text"]

@@ -122,7 +122,9 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
     if llm is None and settings.llm_enabled:
         from bot.providers.anthropic import AnthropicProvider
 
-        llm = AnthropicProvider(settings.anthropic_api_key, settings.llm_model)
+        llm = AnthropicProvider(
+            settings.anthropic_api_key, settings.llm_model, lesson_model=settings.llm_lesson_model
+        )
     budget = (
         LlmBudget(metrics, settings.llm_daily_limit, settings.llm_user_daily_limit)
         if llm is not None

@@ -162,6 +162,13 @@ handout does not flood the chat. `/retag V133 V134 #свідомість #мед
 (admin, private) moves cards — by id, or every card with a hashtag — into the
 topic named last.
 
+Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
+`claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,
+tables and scans need it, and there are only a few handouts a week. A grammar
+label glued to a word ("шия (f.)") is moved to the end of its explanation as
+"(ж. р.)", so it is not part of the quiz answer. `/deck_remove V137-V140
+T001-T040` (admin, private) deletes cards by id or range.
+
 `/deck` shows the current day, how many undated cards are still waiting, the
 next free day and the last batch. `/deck_undo` removes that batch.
 
