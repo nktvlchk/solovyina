@@ -546,6 +546,44 @@ async def cmd_retag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text("\n".join(lines))
 
 
+async def cmd_deck_remove(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/deck_remove V137-V140 T001-T040: delete cards from the class deck."""
+    if not is_admin(context, user_id(update)):
+        await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
+        return
+    editor = services(context).deck
+    if editor is None:
+        await update.effective_message.reply_text(_TELL["disabled"])
+        return
+    from bot.handlers.util import command_text
+
+    tokens = command_text(update).replace(",", " ").split()
+    if not tokens:
+        await update.effective_message.reply_text(
+            "Напишіть номери карток або діапазони, наприклад: /deck_remove V137-V140 T001-T040"
+        )
+        return
+    try:
+        removed, missing = await editor.remove(tokens)
+    except DeckError:
+        await update.effective_message.reply_text(_TELL["deck"])
+        return
+    svc = services(context)
+    if svc.topic_deck is not None:
+        svc.topic_deck.forget()
+    track(update, context, "deck", detail="undo", ok=bool(removed))
+    lines = [f"🗑 Прибрав з деки {len(removed)}: {_short_list(removed)}." if removed else "Нічого не прибрав."]
+    if missing:
+        lines.append(f"Немає в деці: {_short_list(missing)}.")
+    await update.effective_message.reply_text("\n".join(lines))
+
+
+def _short_list(ids: list[str], head: int = 12) -> str:
+    if len(ids) <= head:
+        return ", ".join(ids)
+    return ", ".join(ids[:head]) + f" і ще {len(ids) - head}"
+
+
 async def cmd_deck_undo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(context, user_id(update)):
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")

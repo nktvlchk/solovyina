@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -72,6 +73,29 @@ def topic_only_ids(existing: list[str], count: int) -> list[str]:
     ]
     start = max(numbers, default=0)
     return [f"{TOPIC_ONLY_PREFIX}{start + n:03d}" for n in range(1, count + 1)]
+
+
+_RANGE = re.compile(r"^([A-Za-z]+)(\d+)-(?:\1)?(\d+)$")
+
+
+def expand_ids(tokens: list[str], limit: int = 500) -> list[str]:
+    """['V137-V140', 'T001-T003', 'R5'] -> ids, ranges expanded with the first id's padding."""
+    ids: list[str] = []
+    for raw in tokens:
+        token = raw.strip().upper()
+        if not token:
+            continue
+        match = _RANGE.fullmatch(token)
+        if not match:
+            ids.append(token)
+            continue
+        prefix, first, last = match.group(1), match.group(2), match.group(3)
+        start, end = int(first), int(last)
+        if end < start or end - start >= limit:
+            ids.append(token)  # reported back as not found
+            continue
+        ids.extend(f"{prefix}{number:0{len(first)}d}" for number in range(start, end + 1))
+    return ids
 
 
 def with_topic(text: str, tag: str) -> str:
@@ -350,6 +374,23 @@ class DeckEditor:
             if changed:
                 await self.store.write(replace_cards(document, updated))
             return changed, missing
+
+    async def remove(self, tokens: list[str]) -> tuple[list[str], list[str]]:
+        """Delete cards by id or range (V137-V140, T001-T040). Returns (removed, not found)."""
+        async with self._lock:
+            wanted = expand_ids(tokens)
+            document = await self.store.read()
+            cards = load_cards(document)
+            present = {card.id for card in cards}
+            removed = [card.id for card in cards if card.id in wanted]
+            missing = [card_id for card_id in wanted if card_id not in present]
+            kept = [card for card in cards if card.id not in set(removed)]
+            if removed and not kept:
+                raise DeckError("empty")
+            if removed:
+                await self.store.write(replace_cards(document, kept))
+                self.batches.set([card_id for card_id in self.batches.get() if card_id not in removed])
+            return removed, missing
 
     async def undo(self) -> tuple[str, ...]:
         async with self._lock:

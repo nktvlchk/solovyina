@@ -145,6 +145,36 @@ def forced_tag(text: str) -> str:
     return _tag(first[0]) if first and first[0].startswith("#") else ""
 
 
+# A grammar label glued to the word on a handout: "шия (f.)", "лікар (ч.)".
+_GENDER_MARK = re.compile(r"\s*[(\[]\s*(m|f|n|pl|ч|ж|с|мн)\.?\s*(?:р\.?)?\s*[)\]]\s*$", re.IGNORECASE)
+_GENDER_LABEL = {
+    "m": "(ч. р.)",
+    "ч": "(ч. р.)",
+    "f": "(ж. р.)",
+    "ж": "(ж. р.)",
+    "n": "(с. р.)",
+    "с": "(с. р.)",
+    "pl": "(мн.)",
+    "мн": "(мн.)",
+}
+
+
+def clean_item(word: str, note: str) -> tuple[str, str]:
+    """Move a gender label from the word to the end of the note, in Ukrainian.
+
+    The word is what the quiz asks for; "волосся (n.)" would show the label as
+    part of the answer.
+    """
+    match = _GENDER_MARK.search(word)
+    if not match:
+        return word, note
+    label = _GENDER_LABEL[match.group(1).lower()]
+    word = word[: match.start()].strip()
+    if label not in note:
+        note = f"{note.rstrip()} {label}".strip()
+    return word, note
+
+
 def _pair(wrong: object, right: object) -> tuple[str, str]:
     """A wrong/right example; half a pair is dropped, not shown."""
     bad, good = _short(wrong, 160), _short(right, 160)
@@ -175,7 +205,7 @@ def _card_drafts(card: dict, topic: str = "") -> list[Draft]:
     items: list[tuple[str, str]] = []
     for item in card["items"]:
         if isinstance(item, dict):
-            word, note = _short(item.get("word", ""), 60), _short(item.get("note", ""), 160)
+            word, note = clean_item(_short(item.get("word", ""), 60), _short(item.get("note", ""), 160))
             if word and note:
                 items.append((word, note))
     chunks = [tuple(items[i : i + 5]) for i in range(0, len(items), 5)]
