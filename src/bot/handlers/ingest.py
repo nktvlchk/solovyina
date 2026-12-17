@@ -32,10 +32,13 @@ from bot.services.lesson_cards import LessonUnavailable, looks_like_lesson, requ
 logger = logging.getLogger(__name__)
 
 LEARN_KEY = "learn"
+TOPIC_KEY = "learn_topic"  # (tag, time): "/learn #медицина" names the topic for a while
 FORWARD_KEY = "lesson_forward"
 FORWARD_TTL_SECONDS = 15 * 60
-_MAX_PHOTOS = 6  # pages of one forwarded album
-_MAX_BYTES = 4_000_000
+TOPIC_TTL_SECONDS = 15 * 60
+_MAX_PHOTOS = 10  # pages of one forwarded album
+_MAX_PHOTO_BYTES = 5_000_000  # the model's limit for one image
+_MAX_PDF_BYTES = 20_000_000  # Telegram lets a bot download up to 20 MB
 
 _TELL = {
     "disabled": "🔒 Збір карток вимкнено. Потрібні ключ моделі і доступ до деки.",
@@ -46,7 +49,7 @@ _TELL = {
     "nothing": "Тут немає окремого слова чи правила. Деку не змінював.",
     "known": "Це вже є в деці. Нічого не додавав.",
     "download": "Не вдалося завантажити файл. Деку не змінював.",
-    "big": "Файл завеликий. Деку не змінював.",
+    "big": "Файл завеликий (PDF — до 20 МБ, фото — до 5 МБ). Деку не змінював.",
     "expired": "Минуло забагато часу. Перешліть повідомлення ще раз.",
 }
 _ASK = "📚 Це домашка? Додати в колоду уроків — картки підуть у класовий чат з завтрашнього дня."
@@ -61,15 +64,37 @@ def _cards_word(count: int) -> str:
     return "карток"
 
 
-def _ready(count: int, ids: tuple[str, ...], first, last) -> str:
-    listed = ", ".join(ids)
+def _when(first, last) -> str:
     when = first.strftime("%d.%m")
     if last != first:
         when = f"{when}–{last.strftime('%d.%m')}"
+    return when
+
+
+def _ready(count: int, ids: tuple[str, ...], first, last) -> str:
+    listed = ", ".join(ids)
     return (
         f"🗂 Додав {count} {_cards_word(count)}: {listed}. "
-        f"Вийдуть у чат як нові: {when}. Скасувати останню партію: /deck_undo"
+        f"Вийдуть у чат як нові: {_when(first, last)}. Скасувати останню партію: /deck_undo"
     )
+
+
+def _added(added) -> str:
+    """The admin's note after a lesson batch: topic, what goes to the chat, what stays in 📚 Теми."""
+    total = len(added.ids) + len(added.topic_only)
+    head = f"🗂 Додав {total} {_cards_word(total)}"
+    if added.topic:
+        head += f" у тему #{added.topic}"
+    lines = [head + "."]
+    if added.ids:
+        lines.append(
+            f"У чат класу як нові: {', '.join(added.ids)} ({_when(added.first_day, added.last_day)})."
+        )
+    if added.topic_only:
+        count = len(added.topic_only)
+        lines.append(f"Ще {count} — лише в «📚 Теми», у чат не підуть.")
+    lines.append("Інша тема: /retag … #тема · Скасувати партію: /deck_undo")
+    return "\n".join(lines)
 
 
 async def _dm_admins(context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
@@ -90,15 +115,38 @@ async def _tell(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, *
     await _dm_admins(context, text)
 
 
-async def _download(source) -> bytes | None:
+async def _download(source, limit: int = _MAX_PHOTO_BYTES) -> bytes | None:
     size = getattr(source, "file_size", None)
-    if size and size > _MAX_BYTES:
+    if size and size > limit:
         return None
     tg_file = await source.get_file()
     data = bytes(await tg_file.download_as_bytearray())
-    if not data or len(data) > _MAX_BYTES:
+    if not data or len(data) > limit:
         return None
     return data
+
+
+def _chosen_topic(context: ContextTypes.DEFAULT_TYPE) -> str:
+    """The topic an admin named with /learn #тема in the last 15 minutes."""
+    value = context.user_data.get(TOPIC_KEY) if hasattr(context, "user_data") else None
+    if not isinstance(value, tuple) or time.time() - value[1] > TOPIC_TTL_SECONDS:
+        return ""
+    return value[0]
+
+
+async def _known_topics(svc) -> list[str]:
+    """Topics already in the deck, newest first, so one subject keeps one name."""
+    from bot.handlers.topics import deck_cache
+    from bot.services.topics import card_topics
+
+    cache = deck_cache(svc)
+    if cache is None:
+        return []
+    try:
+        cards = await cache.cards()
+    except Exception:  # a hint only: never block a lesson on it
+        return []
+    return card_topics(cards or [])[:40]
 
 
 async def _publish(update: Update, context: ContextTypes.DEFAULT_TYPE, drafts, *, private: bool) -> None:
@@ -121,10 +169,12 @@ async def _publish(update: Update, context: ContextTypes.DEFAULT_TYPE, drafts, *
     track(update, context, "deck", ok=True, detail="saved")
     if svc.topic_deck is not None:
         svc.topic_deck.forget()  # new homework shows up in 📚 Теми at once
-    logger.info("deck added %s cards from %s", len(added.ids), added.first_day.isoformat())
-    await _tell(
-        update, context, _ready(len(added.ids), added.ids, added.first_day, added.last_day), private=private
+    logger.info(
+        "deck added %s cards to the chat and %s topic-only",
+        len(added.ids),
+        len(getattr(added, "topic_only", ())),
     )
+    await _tell(update, context, _added(added), private=private)
 
 
 async def _from_model(
@@ -170,6 +220,8 @@ async def _drafts(
             data=data,
             media_type=media_type,
             caption=caption,
+            topics=await _known_topics(svc),
+            topic=_chosen_topic(context) if private else "",
         )
     except LessonUnavailable as exc:
         track(update, context, "deck", ok=False, detail="unavailable" if exc.reason != "parse" else "error")
@@ -321,8 +373,9 @@ async def _learn_items(update: Update, context: ContextTypes.DEFAULT_TYPE, items
         else:
             source = item.photo if item.photo is not None else item.document
             media_type = "image/jpeg" if item.photo is not None else "application/pdf"
+            limit = _MAX_PHOTO_BYTES if item.photo is not None else _MAX_PDF_BYTES
             try:
-                data = await _download(source)
+                data = await _download(source, limit)
             except TelegramError as exc:
                 logger.warning("lesson file failed: %s", type(exc).__name__)
                 await _tell(update, context, _TELL["download"], private=True)
@@ -351,7 +404,7 @@ async def on_private_document(update: Update, context: ContextTypes.DEFAULT_TYPE
         await message.reply_text("Для конспекту надішліть PDF.")
         return
     try:
-        data = await _download(document)
+        data = await _download(document, _MAX_PDF_BYTES)
     except TelegramError as exc:
         logger.warning("lesson pdf failed: %s", type(exc).__name__)
         await message.reply_text(_TELL["download"])
@@ -369,11 +422,20 @@ async def cmd_learn(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(context, user_id(update)):
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
         return
+    from bot.services.lesson_cards import forced_tag
+
     text = command_text(update)
+    tag = forced_tag(text)
+    if tag:
+        # "/learn #медицина": this topic for everything sent or forwarded in the next 15 minutes.
+        context.user_data[TOPIC_KEY] = (tag, time.time())
+        text = text.split(maxsplit=1)[1].strip() if len(text.split(maxsplit=1)) > 1 else ""
     if not text:
         context.user_data[LEARN_KEY] = True
+        note = f"Тема: #{tag} — для всього, що надішлете чи перешлете впродовж 15 хвилин.\n" if tag else ""
         await update.effective_message.reply_text(
-            "Надішліть слово, список слів або правило. Звичайні повідомлення з чату в деку не йдуть."
+            note + "Надішліть слово, список слів, правило, фото чи PDF роздатки. "
+            "Звичайні повідомлення з чату в деку не йдуть."
         )
         return
     await ingest_private_text(update, context, text)
@@ -442,6 +504,46 @@ async def cmd_repeat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await reply_html(
         update.effective_message, html.escape("\n".join(lines) or "Нічого не додав.", quote=False)
     )
+
+
+async def cmd_retag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/retag V133 V134 #свідомість #медицина: the last hashtag is the new topic;
+    before it, card ids and/or hashtags (every card with that tag)."""
+    if not is_admin(context, user_id(update)):
+        await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
+        return
+    editor = services(context).deck
+    if editor is None:
+        await update.effective_message.reply_text(_TELL["disabled"])
+        return
+    from bot.handlers.util import command_text
+    from bot.services.lesson_cards import forced_tag
+
+    tokens = command_text(update).replace(",", " ").split()
+    tag = forced_tag(tokens[-1]) if tokens else ""
+    if not tag or len(tokens) < 2:
+        await update.effective_message.reply_text(
+            "Напишіть, які картки перенести і в яку тему (остання — нова тема), наприклад: "
+            "/retag V133 V134 #свідомість #медицина"
+        )
+        return
+    try:
+        changed, missing = await editor.retag(tokens[:-1], tag)
+    except DeckError:
+        await update.effective_message.reply_text(_TELL["deck"])
+        return
+    svc = services(context)
+    if svc.topic_deck is not None:
+        svc.topic_deck.forget()
+    track(update, context, "deck", ok=bool(changed), detail="updated" if changed else "empty")
+    lines = []
+    if changed:
+        lines.append(f"🏷 Перенесено в #{tag}: {', '.join(changed)}.")
+    else:
+        lines.append(f"Нічого не змінилося: ці картки вже в #{tag} або їх немає.")
+    if missing:
+        lines.append("Немає в деці: " + ", ".join(missing) + ".")
+    await update.effective_message.reply_text("\n".join(lines))
 
 
 async def cmd_deck_undo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -514,7 +616,7 @@ async def _class_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         if getattr(document, "mime_type", "") != "application/pdf":
             return
         try:
-            data = await _download(document)
+            data = await _download(document, _MAX_PDF_BYTES)
         except TelegramError as exc:
             logger.warning("class pdf failed: %s", type(exc).__name__)
             await _dm_admins(context, _TELL["download"])

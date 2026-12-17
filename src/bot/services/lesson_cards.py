@@ -18,7 +18,8 @@ _RUSSIAN_ONLY = set("ыэёъ")
 _TAG_RE = re.compile(r"^[а-яіїєґ0-9'’-]{1,24}$")
 _ID_RE = re.compile(r"^([RV])(\d+)$")
 
-MAX_CARDS = 12
+MAX_CARDS = 40  # a full handout page; the rest of a long PDF is dropped, not padded
+_KIND_TAGS = frozenset({"слова", "правило"})
 _CHATTER = frozenset(
     {
         "привіт",
@@ -135,7 +136,13 @@ def _tag(value: object) -> str:
     if not raw:
         return ""
     tag = raw[0].lower().replace("_", "-").strip(".,;:")
-    return tag if _TAG_RE.fullmatch(tag) else ""
+    return tag if _TAG_RE.fullmatch(tag) and tag not in _KIND_TAGS else ""
+
+
+def forced_tag(text: str) -> str:
+    """A leading #тема chosen by the admin ("/learn #медицина ..."), or ""."""
+    first = (text or "").split(maxsplit=1)
+    return _tag(first[0]) if first and first[0].startswith("#") else ""
 
 
 def _pair(wrong: object, right: object) -> tuple[str, str]:
@@ -146,11 +153,15 @@ def _pair(wrong: object, right: object) -> tuple[str, str]:
     return bad, good
 
 
-def _card_drafts(card: dict) -> list[Draft]:
-    """Drafts from one model card; an unusable card gives none."""
+def _card_drafts(card: dict, topic: str = "") -> list[Draft]:
+    """Drafts from one model card; an unusable card gives none.
+
+    `topic` (one for the whole message) wins over a per-card tag, so one
+    lesson does not end up spread over several topics.
+    """
     kind = str(card.get("type", "")).strip()
     title = _short(card.get("title", ""), 80)
-    tag = _tag(card.get("tag", ""))
+    tag = topic or _tag(card.get("tag", ""))
     if not title:
         return []
     if kind == "rule":
@@ -173,13 +184,15 @@ def _card_drafts(card: dict) -> list[Draft]:
     return [VocabDraft(f"{title} — {n}", tag, chunk) for n, chunk in enumerate(chunks, 1)]
 
 
-def parse_lesson(raw: str) -> tuple[Draft, ...]:
+def parse_lesson(raw: str, topic: str = "") -> tuple[Draft, ...]:
     """Validated drafts from the model's JSON.
 
     The JSON itself must parse. Inside it, a card that cannot be used (no
     title, Russian letters, an unknown type) is dropped, a vocabulary card
     with more than five words is split, and at most MAX_CARDS are kept. If
     the model sent cards but none is usable, the lesson is rejected.
+    Every card gets one tag: `topic` if the admin chose it, else the
+    message's "topic" from the model, else the card's own "tag".
     """
     cleaned = _FENCE_RE.sub("", (raw or "").strip())
     start, end = cleaned.find("{"), cleaned.rfind("}")
@@ -194,11 +207,12 @@ def parse_lesson(raw: str) -> tuple[Draft, ...]:
         raise LessonRejected("no card list")
     if not cards:
         return ()
+    topic = _tag(topic) or _tag(data.get("topic", ""))
     drafts: list[Draft] = []
     for card in cards:
         if not isinstance(card, dict):
             continue
-        for draft in _card_drafts(card):
+        for draft in _card_drafts(card, topic):
             if _ukrainian(render_visible(draft)):
                 drafts.append(draft)
     if not drafts:
@@ -246,23 +260,35 @@ def assign_ids(existing: list[str], drafts: tuple[Draft, ...]) -> list[tuple[str
 
 
 async def request_drafts(
-    llm, budget, user_id: int, metrics=None, *, text="", data=b"", media_type="", caption=""
+    llm,
+    budget,
+    user_id: int,
+    metrics=None,
+    *,
+    text="",
+    data=b"",
+    media_type="",
+    caption="",
+    topics=(),
+    topic="",
 ):
+    """Cards from one lesson. `topics`: the deck's existing topics, offered to
+    the model so the same subject keeps one name; `topic`: the admin's choice."""
     if llm is None or budget is None or not hasattr(llm, "lesson_cards"):
         raise LessonUnavailable("disabled")
     if not await budget.try_consume(user_id):
         raise LessonUnavailable("budget")
     try:
         if data:
-            raw = await llm.lesson_media(data, media_type, caption)
+            raw = await llm.lesson_media(data, media_type, caption, topics=tuple(topics))
         else:
-            raw = await llm.lesson_cards(text)
+            raw = await llm.lesson_cards(text, topics=tuple(topics))
     except ProviderError:
         if metrics is not None:
             metrics.incr("provider_error.llm")
         raise LessonUnavailable("provider") from None
     try:
-        return parse_lesson(raw)
+        return parse_lesson(raw, topic)
     except LessonRejected as exc:
         # The reason is a fixed phrase from this module, never lesson text.
         logging.getLogger(__name__).warning("lesson cards rejected: %s", exc)

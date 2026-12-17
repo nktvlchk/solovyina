@@ -2,7 +2,10 @@
 
 The deck file stays in a secret gist. This process downloads it, appends
 the new cards with their own first day (send days from tomorrow, at most
-NEW_PER_DAY new cards each) and uploads the result. A dated card does not
+NEW_PER_DAY new cards each) and uploads the result.
+A whole handout can give dozens of cards. Only the first TO_CHAT_PER_BATCH
+of each batch go to the class chat; the rest get T ids and no date, drip.py
+skips them, and they are practised in 📚 Теми only. A dated card does not
 depend on its place in the deck, so new cards go out the next day even when
 the old undated queue has already run out.
 Card text from the model is not written to SQLite; only the ids of the
@@ -21,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from bot.services.lesson_cards import Draft, assign_ids, only_new
+from bot.services.lesson_cards import Draft, assign_ids, only_new, render_visible
 from bot.storage.repositories import DeckBatchRepository
 
 
@@ -46,11 +49,41 @@ NEW_PER_DAY = 2
 # with new lessons instead of queueing behind them.
 REPEAT_PREFIX = "P"
 REPEATS_PER_DAY = 1
+# Cards of one batch that also go to the class chat; the others are topic-only.
+TO_CHAT_PER_BATCH = 2
+TOPIC_ONLY_PREFIX = "T"  # the same constant lives in drip.py
 EVERY_DAY = frozenset(range(7))
+_KIND_TAGS = frozenset({"#слова", "#правило"})
 
 
 def is_repeat(card) -> bool:
     return str(card.id).startswith(REPEAT_PREFIX)
+
+
+def is_topic_only(card) -> bool:
+    return str(card.id).startswith(TOPIC_ONLY_PREFIX)
+
+
+def topic_only_ids(existing: list[str], count: int) -> list[str]:
+    numbers = [
+        int(item[len(TOPIC_ONLY_PREFIX) :])
+        for item in existing
+        if item.startswith(TOPIC_ONLY_PREFIX) and item[len(TOPIC_ONLY_PREFIX) :].isdigit()
+    ]
+    start = max(numbers, default=0)
+    return [f"{TOPIC_ONLY_PREFIX}{start + n:03d}" for n in range(1, count + 1)]
+
+
+def with_topic(text: str, tag: str) -> str:
+    """The card with its topic hashtag replaced by #tag; #слова / #правило stay."""
+    lines = text.rstrip().splitlines()
+    for index in range(len(lines) - 1, -1, -1):
+        words = lines[index].split()
+        if words and all(word.startswith("#") for word in words):
+            kinds = [word for word in words if word.lower() in _KIND_TAGS]
+            lines[index] = " ".join([*dict.fromkeys(kinds), f"#{tag}"])
+            return "\n".join(lines)
+    return f"{text.rstrip()}\n\n#{tag}"
 
 
 def plan_days(
@@ -119,10 +152,12 @@ def load_cards(document: str):
 
 @dataclass(frozen=True)
 class Added:
-    ids: tuple[str, ...]
-    first_day: date
-    last_day: date
+    ids: tuple[str, ...]  # cards that go to the class chat
+    first_day: date | None
+    last_day: date | None
     total: int
+    topic_only: tuple[str, ...] = ()  # cards for 📚 Теми only
+    topic: str = ""
 
 
 class GistDeck:
@@ -200,17 +235,31 @@ class DeckEditor:
             if not drafts:
                 return None
             day = today or datetime.now(self.tz).date()
-            assigned = assign_ids([card.id for card in cards], drafts)
+            existing = [card.id for card in cards]
+            to_chat, extra = drafts[:TO_CHAT_PER_BATCH], drafts[TO_CHAT_PER_BATCH:]
+            assigned = assign_ids(existing, to_chat)
             days = plan_days(self.start, day, cards, len(assigned), self.days)
             fresh = [
                 _drip().Card(card_id, text, first_day=first)
                 for (card_id, text), first in zip(assigned, days, strict=True)
             ]
-            updated = cards + fresh
+            quiet = [
+                _drip().Card(card_id, render_visible(draft))
+                for card_id, draft in zip(topic_only_ids(existing, len(extra)), extra, strict=True)
+            ]
+            updated = cards + fresh + quiet
             await self.store.write(replace_cards(document, updated))
             ids = tuple(card.id for card in fresh)
-            self.batches.set(list(ids))
-            return Added(ids, days[0], days[-1], len(updated))
+            self.batches.set([*ids, *(card.id for card in quiet)])
+            tags = {draft.tag for draft in drafts}
+            return Added(
+                ids,
+                days[0] if days else None,
+                days[-1] if days else None,
+                len(updated),
+                topic_only=tuple(card.id for card in quiet),
+                topic=tags.pop() if len(tags) == 1 else "",
+            )
 
     async def repeat(
         self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle
@@ -268,6 +317,40 @@ class DeckEditor:
             ]
             return Added(added_ids, days[0], days[-1], len(updated)), missing
 
+    async def retag(self, tokens: list[str], tag: str) -> tuple[list[str], list[str]]:
+        """Move cards into topic #tag. `tokens` are card ids (V133) and/or
+        hashtags (#свідомість: every card with it). Returns (changed ids, not found)."""
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            by_id = {card.id: card for card in cards}
+            wanted: set[str] = set()
+            missing = []
+            for token in (raw.strip() for raw in tokens):
+                if not token:
+                    continue
+                if token.startswith("#"):
+                    hits = {card.id for card in cards if token.lower() in _hashtags(card.text)}
+                    if not hits:
+                        missing.append(token)
+                    wanted |= hits
+                elif token.upper() in by_id:
+                    wanted.add(token.upper())
+                else:
+                    missing.append(token.upper())
+            changed = []
+            updated = []
+            for card in cards:
+                if card.id in wanted:
+                    text = with_topic(card.text, tag)
+                    if text != card.text:
+                        changed.append(card.id)
+                    card = _drip().Card(card.id, text, first_day=card.first_day)
+                updated.append(card)
+            if changed:
+                await self.store.write(replace_cards(document, updated))
+            return changed, missing
+
     async def undo(self) -> tuple[str, ...]:
         async with self._lock:
             ids = self.batches.get()
@@ -287,7 +370,8 @@ class DeckEditor:
 
     async def status(self, *, today: date | None = None) -> tuple[int, int, int, date, list[str]]:
         """(day number, deck size, undated cards still waiting, next free day, last ids)."""
-        cards = load_cards(await self.store.read())
+        everything = load_cards(await self.store.read())
+        cards = [card for card in everything if not is_topic_only(card)]  # what drip.py sends
         day = today or datetime.now(self.tz).date()
         number = (day - self.start).days
         waiting = sum(
@@ -296,4 +380,4 @@ class DeckEditor:
             if card.first_day is None and first > number
         )
         next_day = plan_days(self.start, day, cards, 1, self.days)[0]
-        return number, len(cards), waiting, next_day, self.batches.get()
+        return number, len(everything), waiting, next_day, self.batches.get()

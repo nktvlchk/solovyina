@@ -66,6 +66,7 @@ class FakeLLM:
         self.seen_image = b""
         self.seen_caption = ""
         self.seen_lesson = ""
+        self.seen_topics: tuple = ()
 
     async def translate(self, text, source, target):
         self.calls.append("translate")
@@ -91,15 +92,17 @@ class FakeLLM:
             raise ProviderError("anthropic", "APIError")
         return self._explain
 
-    async def lesson_cards(self, text):
+    async def lesson_cards(self, text, topics=()):
         self.calls.append("lesson")
         self.seen_lesson = text
+        self.seen_topics = tuple(topics)
         if self.fail:
             raise ProviderError("anthropic", "APIError")
         return self._lesson
 
-    async def lesson_media(self, data, media_type, caption=""):
+    async def lesson_media(self, data, media_type, caption="", topics=()):
         self.calls.append("lesson-media")
+        self.seen_topics = tuple(topics)
         self.seen_image = bytes(data)
         self.seen_caption = caption
         if self.fail:

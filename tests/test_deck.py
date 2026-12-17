@@ -13,7 +13,7 @@ import pytest
 from bot.config import ConfigError
 from bot.handlers import ingest, translation
 from bot.services.deck import DeckEditor, DeckError, GistDeck, load_cards, plan_days, replace_cards
-from bot.services.lesson_cards import LessonRejected, looks_like_lesson, only_new, parse_lesson
+from bot.services.lesson_cards import MAX_CARDS, LessonRejected, looks_like_lesson, only_new, parse_lesson
 from bot.storage.repositories import DeckBatchRepository
 from tests.conftest import FakeLLM, make_context, make_settings, make_update
 
@@ -147,8 +147,8 @@ def test_parse_lesson_drops_bad_cards_splits_long_ones_and_rejects_only_when_not
     first, second = parse_lesson(json.dumps(tags, ensure_ascii=False))
     assert first.tag == "здоров’я" and second.tag == ""
     assert parse_lesson('{"cards": []}') == ()
-    many = {"cards": [{"type": "rule", "title": f"Правило {i}", "body": "текст"} for i in range(20)]}
-    assert len(parse_lesson(json.dumps(many, ensure_ascii=False))) == 12
+    many = {"cards": [{"type": "rule", "title": f"Правило {i}", "body": "текст"} for i in range(50)]}
+    assert len(parse_lesson(json.dumps(many, ensure_ascii=False))) == MAX_CARDS == 40
 
 
 def _queue(size: int) -> list:
@@ -479,7 +479,7 @@ async def test_forwarded_teacher_message_goes_straight_into_the_deck(make_servic
     await translation.on_text(update, ctx)
     assert llm.calls == ["lesson"] and memory.writes == 1
     reply = update.effective_message.sent[-1]["text"]
-    assert "R02" in reply and "Вийдуть у чат як нові" in reply
+    assert "R02" in reply and "У чат класу як нові" in reply
     assert ingest.FORWARD_KEY not in ctx.user_data
 
 
@@ -561,8 +561,14 @@ async def test_editor_dates_homework_only_on_send_days(make_services):
         }
     )
     added = await svc.deck.add(parse_lesson(json.dumps(lesson, ensure_ascii=False)), today=date(2026, 12, 16))
-    assert (added.first_day, added.last_day) == (THU, SAT)
-    assert [c.first_day for c in load_cards(memory.text)[-3:]] == [THU, THU, SAT]
+    # Two cards of a batch go to the chat (Thursday holds two new ones); the
+    # third is for 📚 Теми only: a T id, no date, never sent by drip.py.
+    assert (added.first_day, added.last_day) == (THU, THU)
+    assert added.topic_only == ("T001",)
+    assert [c.first_day for c in load_cards(memory.text)[-3:]] == [THU, THU, None]
+    more = {"cards": [{"type": "rule", "title": "Ще одне", "body": "Текст правила."}]}
+    later = await svc.deck.add(parse_lesson(json.dumps(more, ensure_ascii=False)), today=date(2026, 12, 16))
+    assert later.first_day == SAT
 
 
 def test_drip_days_setting_is_validated():

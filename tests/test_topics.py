@@ -9,7 +9,7 @@ import drip
 import pytest
 
 from bot.handlers import common, topics, translation
-from bot.services.deck import DeckEditor, load_cards
+from bot.services.deck import Added, DeckEditor, load_cards
 from bot.services.topics import (
     NO_TOPIC,
     DeckCache,
@@ -484,7 +484,7 @@ async def test_new_homework_shows_up_in_topics_at_once(make_services):
     cache = topics.deck_cache(svc)
     await cache.items()
     reads = svc.deck.store.reads
-    added = SimpleNamespace(ids=("V03",), first_day=date(2026, 12, 18), last_day=date(2026, 12, 18), total=6)
+    added = Added(("V03",), date(2026, 12, 18), date(2026, 12, 18), 6)
 
     async def add(drafts):
         return added
