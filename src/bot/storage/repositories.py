@@ -336,6 +336,28 @@ class QuizProgressRepository:
         }
 
 
+class QuizRoundsRepository:
+    """Which items were asked in the current round through a topic. Hashes only."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def asked(self, user_id: int, topic_key: str) -> set[str]:
+        rows = self.db.query(
+            "SELECT item_key FROM quiz_rounds WHERE user_id = ? AND topic_key = ?", (user_id, topic_key)
+        )
+        return {row["item_key"] for row in rows}
+
+    def add(self, user_id: int, topic_key: str, item_key: str) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO quiz_rounds(user_id, topic_key, item_key) VALUES (?, ?, ?)",
+            (user_id, topic_key[:64], item_key[:64]),
+        )
+
+    def reset(self, user_id: int, topic_key: str) -> None:
+        self.db.execute("DELETE FROM quiz_rounds WHERE user_id = ? AND topic_key = ?", (user_id, topic_key))
+
+
 class ActivityRepository:
     """Practice days for the weekly goal: a local date per row, nothing else."""
 
@@ -748,6 +770,7 @@ class PrivacyRepository:
             ("practice_log", "user_id"),
             ("bug_reports", "user_id"),
             ("quiz_progress", "user_id"),
+            ("quiz_rounds", "user_id"),
             ("activity_days", "user_id"),
             ("reminders", "user_id"),
             ("user_settings", "user_id"),
@@ -768,6 +791,7 @@ class PrivacyRepository:
                 ("DELETE FROM practice_log WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM bug_reports WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM quiz_progress WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM quiz_rounds WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM activity_days WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM reminders WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM user_settings WHERE user_id = ?", (user_id,)),
@@ -792,6 +816,7 @@ class PrivacyRepository:
                 ("DELETE FROM bug_reports WHERE created_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM cards WHERE updated_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM quiz_progress WHERE last_at < datetime('now', ?)", (cutoff,)),
+                ("DELETE FROM quiz_rounds WHERE created_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM activity_days WHERE day < date('now', ?)", (cutoff,)),
                 (
                     "DELETE FROM cards WHERE kind = 'mistake' "

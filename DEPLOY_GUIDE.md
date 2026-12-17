@@ -168,6 +168,10 @@ tables and scans need it, and there are only a few handouts a week. A grammar
 label glued to a word ("шия (f.)") is moved to the end of its explanation as
 "(ж. р.)", so it is not part of the quiz answer. `/deck_remove V137-V140
 T001-T040` (admin, private) deletes cards by id or range.
+`/deck_fix_notes` (admin, private) finds explanations that contain the word
+itself ("запаморочення — головокружіння, запаморочення") and asks the lesson
+model for new ones in standard Ukrainian, without the word or its root. Until a
+note is fixed, the quiz hides the word in it ("головокружіння, …").
 
 `/deck` shows the current day, how many undated cards are still waiting, the
 next free day and the last batch. `/deck_undo` removes that batch.

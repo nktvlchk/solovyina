@@ -31,6 +31,7 @@ from bot.storage.repositories import (
     PracticeLogRepository,
     PrivacyRepository,
     QuizProgressRepository,
+    QuizRoundsRepository,
     RemindersRepository,
     SavedWordsRepository,
     SettingsRepository,
@@ -83,6 +84,7 @@ class Services:
     http_client: object = None
     deck: object = None
     quiz_progress: QuizProgressRepository | None = None
+    quiz_rounds: QuizRoundsRepository | None = None
     activity: ActivityRepository | None = None
     reminders: RemindersRepository | None = None
     topic_deck: object = None  # DeckCache over `deck`, made on first use
@@ -157,6 +159,7 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
         bug_reports=BugReportsRepository(db),
         deck=_deck_editor(settings, db),
         quiz_progress=QuizProgressRepository(db),
+        quiz_rounds=QuizRoundsRepository(db),
         activity=ActivityRepository(db),
         reminders=RemindersRepository(db),
     )

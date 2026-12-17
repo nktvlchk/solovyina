@@ -375,6 +375,34 @@ class DeckEditor:
                 await self.store.write(replace_cards(document, updated))
             return changed, missing
 
+    async def fix_notes(self, rewrite) -> tuple[int, int, list[tuple[str, str]]]:
+        """Rewrite explanations that give the word away.
+
+        `rewrite(batch)` gets a list of notes.Weak and returns {(card_id, word): note}.
+        Returns (fixed, found, a few (word, new note) examples).
+        """
+        from bot.services.notes import BATCH, apply_notes, find_weak
+
+        document = await self.store.read()
+        weak = find_weak(load_cards(document))
+        if not weak:
+            return 0, 0, []
+        fixes: dict[tuple[str, str], str] = {}
+        for start in range(0, len(weak), BATCH):
+            fixes.update(await rewrite(weak[start : start + BATCH]))
+        if not fixes:
+            return 0, len(weak), []
+        async with self._lock:  # re-read: the deck may have changed while the model wrote
+            document = await self.store.read()
+            cards = load_cards(document)
+            updated = [
+                _drip().Card(card.id, apply_notes(card.text, card.id, fixes), first_day=card.first_day)
+                for card in cards
+            ]
+            await self.store.write(replace_cards(document, updated))
+        examples = [(word, note) for (_card, word), note in list(fixes.items())[:3]]
+        return len(fixes), len(weak), examples
+
     async def remove(self, tokens: list[str]) -> tuple[list[str], list[str]]:
         """Delete cards by id or range (V137-V140, T001-T040). Returns (removed, not found)."""
         async with self._lock:

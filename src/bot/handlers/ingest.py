@@ -546,6 +546,55 @@ async def cmd_retag(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text("\n".join(lines))
 
 
+async def cmd_deck_fix_notes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/deck_fix_notes: rewrite explanations that contain the word itself."""
+    if not is_admin(context, user_id(update)):
+        await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
+        return
+    svc = services(context)
+    editor = svc.deck
+    llm = svc.translation.llm
+    if editor is None:
+        await update.effective_message.reply_text(_TELL["disabled"])
+        return
+    if llm is None or not hasattr(llm, "rewrite_notes"):
+        await update.effective_message.reply_text(_TELL["provider"])
+        return
+    from bot.providers.base import ProviderError
+    from bot.services.notes import parse_notes
+
+    budget = svc.translation.llm_budget
+    uid = user_id(update)
+
+    async def rewrite(batch):
+        if budget is not None and not await budget.try_consume(uid):
+            return {}
+        try:
+            return parse_notes(await llm.rewrite_notes([(item.word, item.note) for item in batch]), batch)
+        except ProviderError:
+            return {}
+
+    await update.effective_message.reply_text("✏️ Шукаю пояснення, які підказують відповідь…")
+    try:
+        fixed, found, examples = await editor.fix_notes(rewrite)
+    except DeckError:
+        await update.effective_message.reply_text(_TELL["deck"])
+        return
+    if svc.topic_deck is not None:
+        svc.topic_deck.forget()
+    track(update, context, "deck", detail="updated" if fixed else "empty", ok=bool(fixed))
+    if not found:
+        await update.effective_message.reply_text("Усі пояснення вже без підказок 👍")
+        return
+    lines = [f"✏️ Переписав {fixed} з {found} пояснень, що підказували відповідь."]
+    lines += [f"• {word} — {note}" for word, note in examples]
+    if fixed < found:
+        lines.append(
+            "Решту модель не виправила як слід — їх у вікторині просто ховаю. Можна запустити ще раз."
+        )
+    await update.effective_message.reply_text("\n".join(lines))
+
+
 async def cmd_deck_remove(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/deck_remove V137-V140 T001-T040: delete cards from the class deck."""
     if not is_admin(context, user_id(update)):

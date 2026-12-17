@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -137,6 +137,16 @@ CREATE TABLE IF NOT EXISTS quiz_progress (
     streak INTEGER NOT NULL DEFAULT 0,
     last_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (user_id, item_key)
+);
+
+-- Items already asked in the current round through a topic (topic_key and
+-- item_key are hashes). A round ends when every item of the topic was asked.
+CREATE TABLE IF NOT EXISTS quiz_rounds (
+    user_id INTEGER NOT NULL,
+    topic_key TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, topic_key, item_key)
 );
 
 -- Days (bot's local date) with at least one practice answer, for the weekly goal.

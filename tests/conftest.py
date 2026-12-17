@@ -3,6 +3,7 @@ raises, and every external provider is a fake."""
 
 from __future__ import annotations
 
+import json
 import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -67,6 +68,7 @@ class FakeLLM:
         self.seen_caption = ""
         self.seen_lesson = ""
         self.seen_topics: tuple = ()
+        self.notes = None
 
     async def translate(self, text, source, target):
         self.calls.append("translate")
@@ -99,6 +101,15 @@ class FakeLLM:
         if self.fail:
             raise ProviderError("anthropic", "APIError")
         return self._lesson
+
+    async def rewrite_notes(self, pairs):
+        self.calls.append("notes")
+        self.seen_pairs = list(pairs)
+        if self.notes is None:
+            return json.dumps(
+                {"notes": [f"нове пояснення {i}" for i in range(len(pairs))]}, ensure_ascii=False
+            )
+        return self.notes
 
     async def lesson_media(self, data, media_type, caption="", topics=()):
         self.calls.append("lesson-media")
