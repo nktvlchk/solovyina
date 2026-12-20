@@ -5,7 +5,7 @@ import pytest
 
 from bot.providers.base import ProviderError
 from bot.providers.mymemory import MyMemoryProvider
-from bot.providers.wiktionary import WiktionaryProvider
+from bot.providers.wiktionary import WiktionaryProvider, parse_ukrainian_section
 
 WIKITEXT = """= {{-uk-}} =
 === Морфологические и синтаксические свойства ===
@@ -97,3 +97,41 @@ async def test_wiktionary_missing_page():
         return httpx.Response(200, json={"error": {"code": "missingtitle"}})
 
     assert await WiktionaryProvider(client(handler)).lookup("абв") is None
+
+
+def _page(meanings: str) -> str:
+    return (
+        "= {{-uk-}} =\n\n=== Семантические свойства ===\n\n==== Значение ====\n"
+        f"{meanings}\n# \n\n==== Синонимы ====\n# \n# \n"
+    )
+
+
+def _meanings(wikitext: str):
+    entry = parse_ukrainian_section("слово", _page(wikitext))
+    return entry and entry.definitions
+
+
+def test_wiktionary_page_without_a_meaning_is_no_entry():
+    # "подбати", "піклуватися": the page exists, the meaning was never written.
+    assert _meanings("# {{помета.|uk}} {{пример||перевод=}}") is None
+    assert _meanings("# {{помета|разг.}} {{пример||перевод=}}") is None
+
+
+def test_wiktionary_label_language_is_not_a_part_of_the_meaning():
+    assert _meanings("# {{помета.|uk}} [[забывать]] {{пример||перевод=}}") == ("забывать",)
+    assert _meanings("# {{перех.|uk}} {{разг.|uk}} [[работать]], [[зарабатывать]]") == (
+        "работать, зарабатывать",
+    )
+    assert _meanings("# {{помета|без дополнения:}} [[шарить]] (ощупью)") == (
+        "(без дополнения:) шарить (ощупью)",
+    )
+    assert _meanings("# [[я]]") == ("я",)
+
+
+def test_wiktionary_example_with_a_highlighted_word():
+    text = (
+        "# [[любить]] (''человека'') {{пример|Я {{выдел|кохаю}} його.|перевод=Я {{выдел|люблю}} его.|Автор}}"
+    )
+    entry = parse_ukrainian_section("кохати", _page(text))
+    assert entry.definitions == ("любить (человека)",)
+    assert entry.examples == ("Я кохаю його.",)

@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass
 
 from bot.language import Lang, detect_language
+from bot.services.card_repair import without_stray_code
 from bot.services.review import ASK_SAY
 from bot.storage.repositories import Card, ItemStats
 
@@ -352,6 +353,8 @@ def personal_items(cards: list[Card], labels: dict[int, str] | None = None) -> l
         say = card.ask == ASK_SAY
         word, note = (card.back, card.front) if say else (card.front, card.back)
         if not norm(word) or not norm(note) or norm(word) == norm(note):
+            continue
+        if not without_stray_code(note):  # no translation yet, see card_repair
             continue
         words.append(
             VocabItem(

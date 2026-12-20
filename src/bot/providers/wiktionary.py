@@ -33,7 +33,13 @@ _POS_PATTERNS = (
 )
 
 
+# Labels name the language of the entry: {{разг.|uk}}, or {{помета.|uk}} when the
+# label is empty. The code is an argument of the template, never a part of the text.
+_LANG_ARG = re.compile(r"\|\s*(?:lang=|язык=)?(?:uk|ru)\s*(?=\||\}\})")
+
+
 def clean_wikitext(text: str) -> str:
+    text = _LANG_ARG.sub("", text)
     text = re.sub(r"\{\{помета\|([^}]*)\}\}", r"(\1)", text)
     text = re.sub(r"\{\{выдел\|([^}]*)\}\}", r"\1", text)
     text = re.sub(r"\{\{итп\}\}", "и т. п.", text)
@@ -54,6 +60,8 @@ def parse_ukrainian_section(word: str, wikitext: str) -> WiktionaryEntry | None:
     rest = wikitext[match.end() :]
     nxt = re.search(r"\n=\s*\{\{-[a-z]+-\}\}\s*=|\n=\s*[А-Я]", rest)
     section = rest[: nxt.start()] if nxt else rest
+    # Unwrapped first: a nested {{выдел|…}} would cut its {{пример|…}} short.
+    section = re.sub(r"\{\{выдел\|([^{}]*)\}\}", r"\1", section)
 
     pos = next((label for pat, label in _POS_PATTERNS if re.search(pat, section, re.I)), "")
     definitions = _definitions(section)
@@ -84,9 +92,15 @@ def _definitions(section: str) -> list[str]:
         if line.startswith("#") and not line.startswith("##"):
             body = re.sub(r"\{\{пример\|[^}]*\}\}", "", line.lstrip("#"))
             cleaned = clean_wikitext(body.strip())
-            if len(cleaned) > 1 and cleaned != "-":
+            if _has_meaning(cleaned):
                 out.append(cleaned[:300])
     return out
+
+
+def _has_meaning(definition: str) -> bool:
+    """False for an empty template of a page that nobody has filled in yet. The
+    definitions are in Russian, so there must be words outside the (labels)."""
+    return bool(re.search(r"[а-яё]{2}|^[а-яё]$", re.sub(r"\([^)]*\)", "", definition).strip(), re.I))
 
 
 def _pronunciation(section: str) -> str:
