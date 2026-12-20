@@ -152,9 +152,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     from bot.handlers.ingest import LEARN_KEY, ingest_private_text, on_forward
-    from bot.handlers.modes import BUTTONS, dispatch
+    from bot.handlers.modes import BUTTONS, OLD_BUTTONS, dispatch
 
-    if text in BUTTONS:
+    if text in BUTTONS or text in OLD_BUTTONS:
         context.user_data.pop(LEARN_KEY, None)
     elif context.user_data.pop(LEARN_KEY, None):
         await ingest_private_text(update, context, text)
@@ -200,7 +200,7 @@ async def _auto_translate_and_reply(update: Update, context: ContextTypes.DEFAUL
         chars=len(text),
     )
     from bot.handlers.bugs import report_button
-    from bot.handlers.review import attach_actions
+    from bot.handlers.remember import attach_actions
     from bot.services.review import ASK_MEAN, ASK_SAY
 
     reply = format_phrase(text, result)
@@ -220,7 +220,7 @@ async def _translate_and_reply(
     detected: bool,
     guessed: bool = False,
 ) -> None:
-    from bot.handlers.review import attach_actions, sides_from_lookup, sides_from_pair
+    from bot.handlers.remember import attach_actions, sides_from_lookup, sides_from_pair
 
     svc = services(context)
     message = update.effective_message

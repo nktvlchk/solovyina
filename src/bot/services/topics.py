@@ -1,9 +1,15 @@
-"""Practice by topic over the class deck.
+"""Practice by topic: the class deck and the user's own words and mistakes.
 
 The class deck (the private gist that drip.py and /learn use) is read as it
 is; nothing from it is written to SQLite. A word or a rule becomes a quiz
 item with a short hash as its key, and only that key and the right/wrong
 counts are stored per user.
+
+The menu has sections, each item belongs to exactly one (see `Scope`):
+  * words of the class, by topic (#медицина);
+  * grammar of the class, by topic, with the cases one level deeper
+    (відмінки > давальний), and the rules themselves to read;
+  * the user's own words (📌) and confirmed mistakes (✅ Це помилка).
 
 What a card gives:
   * a vocabulary card ("1. лі́кар — людина, яка лікує.") gives one item per
@@ -26,22 +32,61 @@ import re
 import time
 from dataclasses import dataclass
 
-from bot.storage.repositories import ItemStats
+from bot.language import Lang, detect_language
+from bot.services.review import ASK_SAY
+from bot.storage.repositories import Card, ItemStats
 
 SESSION_SIZE = 8
 SHORT_SESSION = 5  # first time, or back after a long pause
 MASTERED_STREAK = 2  # right answers in a row
 NO_TOPIC = "інше"
 KIND_TAGS = frozenset({"#слова", "#правило"})
+MY_WORDS = "Мої слова"  # with a space: a hashtag can never be the same
+MY_MISTAKES = "Мої помилки"
+CASES_TOPIC = "відмінки"
+CASES = ("називний", "родовий", "давальний", "знахідний", "орудний", "місцевий", "кличний")
 LETTERS = ("А", "Б", "В", "Г")
 POLL_OPTION_LIMIT = 100
 POLL_QUESTION_LIMIT = 300
 POLL_EXPLANATION_LIMIT = 200
+BUTTON_LIMIT = 24  # a longer option is cut on a phone: list it in the text instead
+OWN_NOTE_LIMIT = 160
 
 _VOCAB = re.compile(r"^\s*\d+[.)]\s+(.+?)\s+[—–-]\s+(.+?)\s*$")
 _LEGACY_ID = re.compile(r"^[RVP]\d+\s+·\s+")
 _TITLE_MARKS = "🧠📚📘🔤 "
 _REPEAT_MARK = "🔁 Повторюємо складне"
+_DECLENSION = re.compile(r"відмін(ок|к|ю)")  # not "відмінність"
+_CASE_STEMS = {name[:-2]: name for name in CASES}  # давальн(ий), давальн(ого)…
+
+# Everyday pairs that fill the wrong options while a personal list is short.
+_FILLERS = (
+    ("тиждень", "неделя"),
+    ("подорож", "путешествие"),
+    ("цукор", "сахар"),
+    ("олівець", "карандаш"),
+    ("парасолька", "зонт"),
+    ("сорочка", "рубашка"),
+    ("черга", "очередь"),
+    ("відпустка", "отпуск"),
+    ("посмішка", "улыбка"),
+    ("шкарпетки", "носки"),
+    ("помилка", "ошибка"),
+    ("гроші", "деньги"),
+    ("дозвілля", "досуг"),
+    ("незабаром", "скоро"),
+    ("на жаль", "к сожалению"),
+    ("мені байдуже", "мне всё равно"),
+    ("доброго ранку", "доброе утро"),
+    ("у жодному разі", "ни в коем случае"),
+    ("зачекайте хвилинку", "подождите минутку"),
+    ("не варто хвилюватися", "не стоит волноваться"),
+    ("коли починається вистава", "когда начинается спектакль"),
+    ("мені треба купити квитки", "мне нужно купить билеты"),
+    ("я сьогодні трохи запізнюся", "я сегодня немного опоздаю"),
+    ("давайте зустрінемось біля входу", "давайте встретимся у входа"),
+    ("я вже третій день шукаю ключі", "я уже третий день ищу ключи"),
+)
 
 
 def norm(text: str) -> str:
@@ -96,6 +141,20 @@ class VocabItem:
     topic: str
     word: str
     note: str
+    # The user's own word: `translated` when the note is its translation, not a
+    # definition in Ukrainian; `card_id` is its row in the personal deck.
+    own: bool = False
+    translated: bool = False
+    example: str = ""
+    card_id: int = 0
+
+    @property
+    def section(self) -> str:
+        return OWN_WORDS if self.own else WORDS
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return () if self.own else (self.topic,)
 
 
 @dataclass(frozen=True)
@@ -106,9 +165,91 @@ class RuleItem:
     body: str
     wrong: str
     right: str
+    tags: tuple[str, ...] = ()
+    own: bool = False
+    card_id: int = 0
+
+    @property
+    def section(self) -> str:
+        return OWN_MISTAKES if self.own else GRAMMAR
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return () if self.own else grammar_path(self)
 
 
 Item = VocabItem | RuleItem
+
+# Sections of the menu.
+WORDS, GRAMMAR, OWN_WORDS, OWN_MISTAKES, ALL = "w", "g", "mw", "mm", "all"
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What to practise: a section, or a topic (and a subtopic) inside it."""
+
+    section: str = ALL
+    path: tuple[str, ...] = ()
+
+    def has(self, item: Item) -> bool:
+        if self.section == ALL:
+            return True
+        return item.section == self.section and item.path[: len(self.path)] == self.path
+
+    @property
+    def id(self) -> str:
+        """Short id for callback_data: the same after a restart."""
+        return _key("scope", self.section, *self.path)[:10]
+
+    @property
+    def round(self) -> str:
+        """Key of the round in SQLite. Word topics keep the key they always had."""
+        if self.section == ALL:
+            return round_key(None)
+        if self.section == WORDS and len(self.path) == 1:
+            return round_key(self.path[0])
+        return round_key("/".join((self.section, *self.path)))
+
+
+def grammar_path(item: RuleItem) -> tuple[str, ...]:
+    """(topic,) or, for a rule about one case, ("відмінки", "давальний").
+
+    The case comes from a hashtag, or from the title of a rule that is about
+    cases ("Давальний відмінок: учневі")."""
+    for tag in item.tags:
+        if tag in CASES:
+            return (CASES_TOPIC, tag)
+    title = norm(item.title)
+    if CASES_TOPIC not in item.tags and not _DECLENSION.search(title):
+        return (item.topic,)
+    for word in _WORD.findall(title):
+        for stem, name in _CASE_STEMS.items():
+            if word.startswith(stem):
+                return (CASES_TOPIC, name)
+    return (CASES_TOPIC,)
+
+
+def subtopics(scope: Scope, items: list[Item]) -> list[Scope]:
+    """One level deeper: newest lesson first, the cases in their usual order."""
+    depth = len(scope.path)
+    last_seen: dict[tuple[str, ...], int] = {}
+    for index, item in enumerate(items):
+        if scope.has(item) and len(item.path) > depth:
+            last_seen[item.path[: depth + 1]] = index
+
+    def order(path: tuple[str, ...]) -> tuple:
+        name = path[-1]
+        return (name == NO_TOPIC, CASES.index(name) if name in CASES and depth else -1, -last_seen[path])
+
+    return [Scope(scope.section, path) for path in sorted(last_seen, key=order)]
+
+
+def find_scope(scope_id: str, items: list[Item]) -> Scope | None:
+    """The scope behind a button, if it still exists."""
+    found = [Scope(name) for name in (ALL, WORDS, GRAMMAR, OWN_WORDS, OWN_MISTAKES)]
+    for item in items:
+        found += [Scope(item.section, item.path[:depth]) for depth in range(1, len(item.path) + 1)]
+    return next((scope for scope in found if scope.id == scope_id), None)
 
 
 def _topic(text: str) -> str:
@@ -124,12 +265,20 @@ def _title(first_line: str) -> str:
     return _LEGACY_ID.sub("", first_line.strip().lstrip(_TITLE_MARKS)).strip()
 
 
+def _tags(text: str) -> tuple[str, ...]:
+    tags = (word.lower().rstrip(".,;:") for word in text.split() if word.startswith("#"))
+    return tuple(tag[1:] for tag in tags if tag not in KIND_TAGS and len(tag) > 1)
+
+
 def _rule(text: str, topic: str) -> RuleItem | None:
+    """A rule card. Without a ❌/✅ pair it can be read but not asked."""
     lines = [line.strip() for line in text.splitlines()]
     wrong = next((line[1:].strip() for line in lines if line.startswith("❌")), "")
     right = next((line[1:].strip() for line in lines if line.startswith("✅")), "")
     if not wrong or not right or norm(wrong) == norm(right):
-        return None
+        if "#правило" not in text.lower():
+            return None
+        wrong = right = ""
     content = [line for line in lines if line]
     title = _title(content[0]) if content else ""
     body = " ".join(
@@ -137,13 +286,22 @@ def _rule(text: str, topic: str) -> RuleItem | None:
         for line in content[1:]
         if not line.startswith(("❌", "✅", "#")) and not line.startswith(_REPEAT_MARK)
     )
-    if not title:
+    if not title or not (body or right):
         return None
-    return RuleItem(_key("r", norm(title), norm(right)), topic, title, body, wrong, right)
+    return RuleItem(_key("r", norm(title), norm(right)), topic, title, body, wrong, right, _tags(text))
+
+
+def extract_rules(cards) -> list[RuleItem]:
+    """Every rule of the deck to read, also those without an example pair."""
+    return [item for item in _extract(cards) if isinstance(item, RuleItem)]
 
 
 def extract_items(cards) -> list[Item]:
     """Quiz items from drip.Card objects, newest card last, one item per key."""
+    return [item for item in _extract(cards) if isinstance(item, VocabItem) or item.right]
+
+
+def _extract(cards) -> list[Item]:
     found: dict[str, Item] = {}
     for card in cards:
         if str(card.id).startswith("P"):
@@ -166,6 +324,48 @@ def extract_items(cards) -> list[Item]:
             found.pop(rule.key, None)
             found[rule.key] = rule
     return list(found.values())
+
+
+def personal_items(cards: list[Card], labels: dict[int, str] | None = None) -> list[Item]:
+    """The user's own deck as quiz items: saved words, then confirmed mistakes.
+
+    `labels` names the kind of a mistake ("граматика") by card id."""
+    words: list[Item] = []
+    mistakes: list[Item] = []
+    for card in cards:
+        if card.kind == "mistake":
+            if card.front.strip() != card.back.strip():
+                title = (labels or {}).get(card.id) or "ваша помилка"
+                mistakes.append(
+                    RuleItem(
+                        _key("pm", card.source_key),
+                        MY_MISTAKES,
+                        title[:1].upper() + title[1:],
+                        card.note,
+                        card.front,
+                        card.back,
+                        own=True,
+                        card_id=card.id,
+                    )
+                )
+            continue
+        say = card.ask == ASK_SAY
+        word, note = (card.back, card.front) if say else (card.front, card.back)
+        if not norm(word) or not norm(note) or norm(word) == norm(note):
+            continue
+        words.append(
+            VocabItem(
+                _key("pw", card.source_key),
+                MY_WORDS,
+                word,
+                _clip(note, OWN_NOTE_LIMIT),
+                own=True,
+                translated=say or detect_language(note).lang is not Lang.UK,
+                example=card.note,
+                card_id=card.id,
+            )
+        )
+    return words + mistakes
 
 
 def card_topics(cards) -> list[str]:
@@ -209,6 +409,7 @@ class DeckCache:
         self._clock = clock
         self._cards: list | None = None
         self._items: list[Item] = []
+        self._rules: list[RuleItem] = []
         self._at = 0.0
 
     async def cards(self) -> list | None:
@@ -222,25 +423,19 @@ class DeckCache:
                 self._at = now  # try again after another ttl, not on every tap
                 return self._cards
             self._cards, self._items, self._at = list(cards), extract_items(cards), now
+            self._rules = extract_rules(cards)
         return self._cards
 
     async def items(self) -> list[Item]:
         await self.cards()
         return self._items
 
+    async def rules(self) -> list[RuleItem]:
+        await self.cards()
+        return self._rules
+
     def forget(self) -> None:
         self._cards = None
-
-
-def topics(items: list[Item]) -> list[tuple[str, int]]:
-    """(topic, item count), the topic of the newest lesson first."""
-    last_seen: dict[str, int] = {}
-    counts: dict[str, int] = {}
-    for index, item in enumerate(items):
-        last_seen[item.topic] = index
-        counts[item.topic] = counts.get(item.topic, 0) + 1
-    ordered = sorted(counts, key=lambda name: (name == NO_TOPIC, -last_seen[name]))
-    return [(name, counts[name]) for name in ordered]
 
 
 def round_key(topic: str | None) -> str:
@@ -271,13 +466,6 @@ def bar(share: float, width: int = 8) -> str:
     if share > 0 and not filled:
         filled = 1
     return "▓" * filled + "░" * (width - filled)
-
-
-def questions_word(count: int) -> str:
-    """1 питання, 2 питання, 5 питань."""
-    if 1 <= count % 10 <= 4 and not 11 <= count % 100 <= 14:
-        return "питання"
-    return "питань"
 
 
 def pick_session(
@@ -340,6 +528,7 @@ class Question:
     correct: int
     answer: str  # HTML: the right answer
     explanation: str  # HTML, may be empty
+    card_id: int = 0  # the user's own card, if the question is about one
 
 
 def _distractors(pool: list[str], exclude: str, count: int, rng: random.Random) -> list[str]:
@@ -357,16 +546,52 @@ def _distractors(pool: list[str], exclude: str, count: int, rng: random.Random) 
 
 
 def _vocab_pool(item: VocabItem, items: list[Item], rng: random.Random, attr: str) -> list[str]:
-    vocab = [other for other in items if isinstance(other, VocabItem) and other.key != item.key]
+    """Wrong options of the same kind as the right one, so that none stands out."""
+    vocab = [
+        other
+        for other in items
+        if isinstance(other, VocabItem)
+        and (item.own or not other.own)
+        and (attr == "word" or other.translated == item.translated)
+        and norm(other.word) != norm(item.word)
+        and norm(other.note) != norm(item.note)
+    ]
     same = [getattr(other, attr) for other in vocab if other.topic == item.topic]
     other = [getattr(other, attr) for other in vocab if other.topic != item.topic]
     rng.shuffle(same)
     rng.shuffle(other)
-    return same + other
+    if not item.own:
+        return same + other
+    fillers = []
+    if attr == "word" or item.translated:
+        pairs = [pair for pair in _FILLERS if norm(item.word) != pair[0] and norm(item.note) != pair[1]]
+        fillers = [pair[0 if attr == "word" else 1] for pair in pairs]
+        rng.shuffle(fillers)
+    # The class deck marks the stress and the user's own words do not.
+    pool = [value.replace("\u0301", "") for value in same + other + fillers]
+    size = len(getattr(item, attr).split())
+
+    def unlike(value: str) -> tuple[bool, int]:
+        words = len(value.split())
+        return ((words > 1) != (size > 1), abs(words - size) // 2)
+
+    return sorted(pool, key=unlike)  # words with words, phrases with phrases of a similar length
+
+
+def _hint(item: VocabItem) -> str:
+    """The note as the question shows it. A translation is shown whole: a
+    related Russian word is not a giveaway but the thing to recall from."""
+    if item.translated or not _has_hint(item.word, item.note):
+        return item.note
+    return masked_note(item.word, item.note)
 
 
 def _esc(text: str) -> str:
     return html.escape(text, quote=False)
+
+
+def _listed(options: list[str]) -> str:
+    return "\n".join(f"{LETTERS[i]}) {_esc(text)}" for i, text in enumerate(options))
 
 
 def make_question(item: Item, items: list[Item], rng: random.Random) -> Question | None:
@@ -374,8 +599,7 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
     if isinstance(item, RuleItem):
         options = [item.wrong, item.right]
         rng.shuffle(options)
-        listed = "\n".join(f"{LETTERS[i]}) {_esc(text)}" for i, text in enumerate(options))
-        prompt = f"🧠 <b>{_esc(item.title)}</b>\n\nЯк правильно?\n\n{listed}"
+        prompt = f"🧠 <b>{_esc(item.title)}</b>\n\nЯк правильно?\n\n{_listed(options)}"
         return Question(
             item.key,
             prompt,
@@ -384,7 +608,10 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
             options.index(item.right),
             f"<b>{_esc(item.right)}</b>",
             _esc(item.body),
+            item.card_id,
         )
+    hint = _hint(item)
+    example = f"\n{_esc(item.example)}" if item.example else ""
     by_word = rng.random() < 0.5
     for attempt in (by_word, not by_word):
         if attempt:  # meaning shown, pick the word
@@ -393,24 +620,28 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
                 continue
             options = [*wrong, item.word]
             rng.shuffle(options)
-            prompt = f"Яке слово означає:\n\n<i>{_esc(masked_note(item.word, item.note))}</i>"
+            ask = "Як це українською:" if item.translated else "Яке слово означає:"
+            prompt = f"{ask}\n\n<i>{_esc(hint)}</i>"
+            buttons = tuple(options)
+            if max(len(text) for text in options) > BUTTON_LIMIT:
+                prompt += f"\n\n{_listed(options)}"
+                buttons = LETTERS[: len(options)]
             return Question(
                 item.key,
                 prompt,
                 tuple(options),
-                tuple(options),
+                buttons,
                 options.index(item.word),
                 f"<b>{_esc(item.word)}</b>",
-                f"{_esc(item.word)} — {_esc(item.note)}",
+                f"{_esc(item.word)} — {_esc(item.note)}{example}",
+                item.card_id,
             )
-        hint = masked_note(item.word, item.note)
         wrong = _distractors(_vocab_pool(item, items, rng, "note"), hint, 3, rng)
         if not wrong:
             continue
         options = [*wrong, hint]
         rng.shuffle(options)
-        listed = "\n".join(f"{LETTERS[i]}) {_esc(text)}" for i, text in enumerate(options))
-        prompt = f"Що означає <b>{_esc(item.word)}</b>?\n\n{listed}"
+        prompt = f"Що означає <b>{_esc(item.word)}</b>?\n\n{_listed(options)}"
         return Question(
             item.key,
             prompt,
@@ -418,7 +649,8 @@ def make_question(item: Item, items: list[Item], rng: random.Random) -> Question
             LETTERS[: len(options)],
             options.index(hint),
             f"<b>{_esc(item.note)}</b>",
-            "",
+            example.strip(),
+            item.card_id,
         )
     return None
 

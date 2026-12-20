@@ -55,10 +55,8 @@ class FakeMyMemory:
 class FakeLLM:
     model = "fake-model"
 
-    def __init__(
-        self, translate="", check="", phrase="", fail=False, auto="", explain="", image="", lesson=""
-    ):
-        self._translate, self._check, self._phrase, self.fail = translate, check, phrase, fail
+    def __init__(self, translate="", check="", fail=False, auto="", explain="", image="", lesson=""):
+        self._translate, self._check, self.fail = translate, check, fail
         self._auto = auto
         self._explain = explain
         self._image = image
@@ -81,12 +79,6 @@ class FakeLLM:
         if self.fail or not self._auto:
             raise ProviderError("anthropic", "APIError")
         return self._auto
-
-    async def natural_phrase(self, text):
-        self.calls.append("phrase")
-        if self.fail:
-            raise ProviderError("anthropic", "APIError")
-        return self._phrase
 
     async def explain_word(self, word):
         self.calls.append("explain")
@@ -195,6 +187,7 @@ class FakeQuery:
         self.message = message
         self.answers: list[str] = []
         self.edited_text: list[str] = []
+        self.markup = None  # keyboard of the last edit_message_text
         self.markups: list = []
 
     async def answer(self, text=None, **kwargs):
@@ -202,6 +195,7 @@ class FakeQuery:
 
     async def edit_message_text(self, text, **kwargs):
         self.edited_text.append(text)
+        self.markup = kwargs.get("reply_markup")
 
     async def edit_message_reply_markup(self, reply_markup=None, **kwargs):
         self.markups.append(reply_markup)

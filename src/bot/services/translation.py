@@ -2,7 +2,6 @@
 
 Single word:  local dictionary -> Wiktionary -> Claude -> Google Translate -> MyMemory
 Phrase:       Claude -> Google Translate -> MyMemory
-"Як сказати?": Claude (natural phrasing prompt) -> Google Translate -> MyMemory
 
 Claude is used only when ANTHROPIC_API_KEY is set and the daily budget allows;
 Google Translate only when GOOGLE_TRANSLATE_API_KEY is set. Providers are
@@ -308,27 +307,6 @@ class TranslationService:
         if direction is Direction.AUTO:
             raise ValueError("direction must be explicit")
         result = await self._external(text, direction, user_id)
-        if result is None:
-            raise TranslationUnavailable()
-        return result
-
-    async def natural_ukrainian(self, text: str, user_id: int | None = None) -> TranslationResult:
-        """'Як сказати?': natural Ukrainian for a Russian/mixed phrase."""
-        if (
-            self.llm is not None
-            and self.llm_budget is not None
-            and await self.llm_budget.try_consume(user_id)
-        ):
-            started = time.monotonic()
-            try:
-                out = (await self.llm.natural_phrase(text)).strip().strip('"«»').strip()
-            except ProviderError:
-                self._metric("provider_error.llm")
-            else:
-                self._metric("source.llm", int((time.monotonic() - started) * 1000))
-                if _plausible(out, "", Direction.RU_UK):
-                    return TranslationResult(text=out, source=Source.LLM, metadata={"model": self.llm.model})
-        result = await self._google(text, Direction.RU_UK) or await self._mymemory(text, Direction.RU_UK)
         if result is None:
             raise TranslationUnavailable()
         return result

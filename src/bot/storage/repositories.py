@@ -12,14 +12,7 @@ from dataclasses import dataclass
 from bot.language import Direction
 from bot.models.correction import Correction, Verdict
 from bot.services.dictionary import normalize
-from bot.services.review import (
-    ASK_FIX,
-    ASKS,
-    EASE_DEFAULT,
-    GRADES,
-    SrsState,
-    apply_grade,
-)
+from bot.services.review import ASK_FIX, ASKS
 from bot.storage.database import Database
 
 
@@ -93,24 +86,17 @@ class Card:
     front: str
     back: str
     note: str
-    ease: float
-    interval_days: int
-    reps: int
-    lapses: int
-    due_at: str
     source_key: str = ""
 
-    @property
-    def state(self) -> SrsState:
-        return SrsState(self.ease, self.interval_days, self.reps, self.lapses)
 
-
-_CARD_COLUMNS = "id, kind, ask, front, back, note, ease, interval_days, reps, lapses, due_at, source_key"
+_CARD_COLUMNS = "id, kind, ask, front, back, note, source_key"
 
 
 class CardsRepository:
-    """One deck per user. Mistake cards mirror confirmed corrections;
-    word cards are added only when the user asks to remember something."""
+    """One deck per user, practised in 📚 Теми. Mistake cards mirror confirmed
+    corrections; word cards are added only when the user asks to remember
+    something. Progress lives in quiz_progress; the table's scheduling columns
+    are left over from /review and no longer used."""
 
     def __init__(self, db: Database):
         self.db = db
@@ -123,11 +109,6 @@ class CardsRepository:
             front=row["front"],
             back=row["back"],
             note=row["note"],
-            ease=float(row["ease"]),
-            interval_days=int(row["interval_days"]),
-            reps=int(row["reps"]),
-            lapses=int(row["lapses"]),
-            due_at=row["due_at"],
             source_key=row["source_key"],
         )
 
@@ -138,27 +119,19 @@ class CardsRepository:
         )
         return self._card(rows[0]) if rows else None
 
-    def due(self, user_id: int, now: dt.datetime | None = None, limit: int = 100) -> list[Card]:
+    def deck(self, user_id: int, limit: int = 1000) -> list[Card]:
+        """The whole deck, oldest card first."""
         rows = self.db.query(
-            f"SELECT {_CARD_COLUMNS} FROM cards WHERE user_id = ? AND due_at <= ? "
-            "ORDER BY due_at, id LIMIT ?",
-            (user_id, _stamp(now), limit),
+            f"SELECT {_CARD_COLUMNS} FROM cards WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            (user_id, limit),
         )
-        return [self._card(row) for row in rows]
+        return [self._card(row) for row in reversed(rows)]
 
-    def summary(self, user_id: int, now: dt.datetime | None = None) -> tuple[int, int, str | None]:
-        """(due count, deck size, due_at of the next card that is not due yet)."""
-        moment = _stamp(now)
-        total = self.db.query("SELECT COUNT(*) AS n FROM cards WHERE user_id = ?", (user_id,))[0]["n"]
-        due = self.db.query(
-            "SELECT COUNT(*) AS n FROM cards WHERE user_id = ? AND due_at <= ?",
-            (user_id, moment),
-        )[0]["n"]
-        nxt = self.db.query(
-            "SELECT due_at FROM cards WHERE user_id = ? AND due_at > ? ORDER BY due_at LIMIT 1",
-            (user_id, moment),
+    def touch(self, user_id: int, card_id: int, now: dt.datetime | None = None) -> None:
+        """The card was practised: retention counts from this day."""
+        self.db.execute(
+            "UPDATE cards SET updated_at = ? WHERE id = ? AND user_id = ?", (_stamp(now), card_id, user_id)
         )
-        return due, total, (nxt[0]["due_at"] if nxt else None)
 
     def save_word(
         self,
@@ -169,10 +142,7 @@ class CardsRepository:
         note: str = "",
         now: dt.datetime | None = None,
     ) -> str:
-        """Insert or refresh a word card. Returns saved, updated, exists, or rejected.
-
-        A changed translation does not reset the schedule.
-        """
+        """Insert or refresh a word card. Returns saved, updated, exists, or rejected."""
         if ask not in ASKS or ask == ASK_FIX:
             return "rejected"
         front, back, note = _clean(front, 300), _clean(back, 500), _clean(note, 400)
@@ -187,9 +157,9 @@ class CardsRepository:
         )
         if not rows:
             self.db.execute(
-                "INSERT INTO cards(user_id, kind, source_key, ask, front, back, note, ease, due_at, "
-                "updated_at) VALUES (?, 'word', ?, ?, ?, ?, ?, ?, ?, ?)",
-                (user_id, key, ask, front, back, note, EASE_DEFAULT, moment, moment),
+                "INSERT INTO cards(user_id, kind, source_key, ask, front, back, note, updated_at) "
+                "VALUES (?, 'word', ?, ?, ?, ?, ?, ?)",
+                (user_id, key, ask, front, back, note, moment),
             )
             return "saved"
         row = rows[0]
@@ -205,7 +175,6 @@ class CardsRepository:
     def sync_mistakes(self, user_id: int, now: dt.datetime | None = None) -> None:
         """Match mistake cards to corrections the user confirmed as real errors.
 
-        New cards are due immediately. Existing schedules are left alone.
         A correction that is no longer "this is an error" loses its card.
         """
         moment = _stamp(now)
@@ -219,62 +188,19 @@ class CardsRepository:
                     (user_id, user_id, user_id, Verdict.ERROR.value),
                 ),
                 (
-                    "INSERT INTO cards(user_id, kind, source_key, ask, front, back, note, due_at, "
-                    "updated_at) "
-                    "SELECT c.user_id, 'mistake', c.id, ?, c.original, c.replacement, c.explanation, ?, ? "
+                    "INSERT INTO cards(user_id, kind, source_key, ask, front, back, note, updated_at) "
+                    "SELECT c.user_id, 'mistake', c.id, ?, c.original, c.replacement, c.explanation, ? "
                     "FROM corrections c JOIN correction_feedback f ON f.correction_id = c.id "
                     "WHERE c.user_id = ? AND f.user_id = ? AND f.verdict = ? "
                     "ON CONFLICT(user_id, kind, source_key) DO NOTHING",
-                    (ASK_FIX, moment, moment, user_id, user_id, Verdict.ERROR.value),
+                    (ASK_FIX, moment, user_id, user_id, Verdict.ERROR.value),
                 ),
             ]
         )
 
-    def grade(
-        self,
-        user_id: int,
-        card_id: int,
-        grade: int,
-        now: dt.datetime | None = None,
-    ) -> Card | None:
-        """Apply one grade if the card still has the state the caller saw.
-
-        Returns None when the card is missing or that state was already graded
-        (a double tap must not push the interval twice).
-        """
-        if grade not in GRADES:
-            return None
-        card = self.get(user_id, card_id)
-        if card is None:
-            return None
-        moment = _as_utc(now)
-        state = apply_grade(card.state, grade)
-        due = moment + dt.timedelta(days=state.interval_days)
-        cursor = self.db.execute(
-            "UPDATE cards SET ease = ?, interval_days = ?, reps = ?, lapses = ?, due_at = ?, updated_at = ? "
-            "WHERE id = ? AND user_id = ? AND reps = ? AND lapses = ? AND interval_days = ? AND due_at = ?",
-            (
-                state.ease,
-                state.interval_days,
-                state.reps,
-                state.lapses,
-                _stamp(due),
-                _stamp(moment),
-                card_id,
-                user_id,
-                card.reps,
-                card.lapses,
-                card.interval_days,
-                card.due_at,
-            ),
-        )
-        if cursor.rowcount == 0:
-            return None
-        return self.get(user_id, card_id)
-
 
 class PracticeLogRepository:
-    """Right/wrong results for /practice. The typed answer is not stored."""
+    """Right/wrong results of every quiz answer, for /progress. No text."""
 
     def __init__(self, db: Database):
         self.db = db
@@ -895,6 +821,7 @@ class AnalyticsRepository:
             "cancelled",
             "undo",
             "denied",
+            "rules",
             "group",
             "start",
             "returning",

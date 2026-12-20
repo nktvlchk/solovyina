@@ -111,14 +111,6 @@ async def test_llm_daily_limit(make_services):
     assert llm.calls == ["translate"]
 
 
-async def test_natural_phrase_prefers_model_then_translator(make_services):
-    llm = FakeLLM(phrase="Як справи?")
-    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
-    assert (await svc.translation.natural_ukrainian("как дела")).source is Source.LLM
-    svc2 = make_services(mymemory=FakeMyMemory({"как дела": "як справи"}))
-    assert (await svc2.translation.natural_ukrainian("как дела")).source is Source.MYMEMORY
-
-
 async def test_auto_direction_rejected(make_services):
     svc = make_services()
     with pytest.raises(ValueError):

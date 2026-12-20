@@ -30,24 +30,23 @@ did I get wrong".
 ## Demo scenario
 
 1. `/start` shows the mode buttons on the keyboard.
-2. **💬 Як сказати?** → `мне нужно отпроситься с работы` → a natural Ukrainian
-   phrasing, with the source of the answer and a 🔊 button.
+2. Any plain message → `мне нужно отпроситься с работы` → a natural Ukrainian
+   phrasing (uk ⇄ ru), with the source of the answer, 🔊 and 📌 buttons.
 3. **✍️ Перевір мене** → `Я ходив в магазін.` → the corrected text and up to
    three explanations. Every correction has its own buttons:
    `✅ Це помилка` · `❌ Тут немає помилки` · `✍️ Лише стиль`.
-4. **🗂 Мої помилки** → the corrections you confirmed.
-5. **🃏 Повторити** → flashcards (question, then the answer, then Again / Hard /
-   Good / Easy) from those mistakes and from words you asked to remember.
-6. **🎯 Тренування** (`/practice`) → up to five of those cards, answered by
-   typing. A match counts as Good; anything else shows the right answer and
-   stays due for later. `/progress` is the last 7 days.
-7. **📚 Теми** (`/topics`) → words and rules from the class lessons, by topic
-   (#медицина, #кольори…): up to eight one-tap questions, a progress bar per
-   topic, and «На сьогодні все ✅» at the end. For members of the class chat.
-8. `/remind` → an opt-in daily reminder at a chosen hour that pauses itself
-   when it keeps being ignored.
-9. Any other message is translated (uk ⇄ ru). Every reply names the source
-   it actually came from.
+4. **📌 Запам'ятати** → the word or phrase goes to «Мої слова».
+5. **📚 Теми** (`/topics`) → the heart of the bot: one-tap questions with the
+   reason right after the answer, a progress bar per topic, up to eight
+   questions at a time.
+   * «📌 Мої слова» and «🗂 Мої помилки»: your own, open to everyone;
+   * «📚 Слова» (#медицина, #кольори…) and «🧠 Граматика» (Відмінки ›
+     давальний…) from the class lessons, for members of the class chat. A
+     grammar topic has the rules to read (📖) and to practise (▶️).
+6. `/remind` → an opt-in daily reminder at a chosen hour that pauses itself
+   when it keeps being ignored. `/progress` is the last 7 days.
+
+The keyboard has four buttons: Теми, Перевір мене, Поясни слово, Запам'ятати.
 
 ## Features (what the code really does)
 
@@ -55,14 +54,13 @@ did I get wrong".
 |---|---|
 | Translation ru ⇄ uk | Claude detects the language and translates; dictionary for single known words; Google Translate / MyMemory as fallback |
 | `/check` | explanations in Ukrainian only |
-| "Як сказати?" (natural phrasing) | model → MyMemory fallback |
 | "Перевір мене" (`/check`) | model returns validated JSON: max 3 corrections, error vs style, "no errors" allowed |
 | Feedback per correction | stored with model name and prompt version, re-voting allowed, no duplicates |
 | "Мої помилки" (`/mistakes`) | corrections you confirmed as errors |
-| Review cards (`/review`) | Anki-like again / hard / good / easy. Deck = confirmed mistakes + words saved with 📌 or `/remember` |
-| Practice (`/practice`, `/progress`) | Up to five typed answers from cards that are due, ordered toward frequent error types. The log stores only right/wrong |
-| Topics (`/topics`, "📚 Теми") | One-tap quizzes over the class deck, grouped by the card's hashtag. A word is asked by its meaning or the other way round (2–4 options), a rule by its ❌/✅ pair. A topic is practised in rounds: every word once, no repeats, in chunks of 8 questions (5 for a first session or after a pause of 14+ days) with «▶️ Далі» between them. A chunk opens with something the user already got right; a new round starts with the words missed in the last one. Two right answers in a row = mastered. Only a hash of the item and right/wrong counts are stored, never the lesson text. Open to `ADMIN_IDS`, `TEACHER_IDS` and members of `DRIP_CHAT_ID` (checked with getChatMember) |
-| Weekly goal | 3 days with any practice (topics, `/practice`, `/review`) per Monday–Sunday week, shown with the streak in weeks in `/topics`, `/progress` and after each session. A streak has one freeze: one missed week keeps it; the freeze comes back after 3 weeks that met the goal |
+| Own topics («Мої слова», «Мої помилки») | Words saved with 📌 or `/remember` and corrections confirmed as errors, practised in 📚 Теми by anyone. A word is asked from either side; while the list is short, wrong options come from a small built-in list of everyday pairs. Words are mixed with words and phrases with phrases. Other users never see them |
+| Progress (`/progress`) | Right and wrong answers of the last 7 days, the most frequent kinds of confirmed mistakes, the weekly goal. The log stores only right/wrong |
+| Class topics (`/topics`, "📚 Теми") | One-tap quizzes over the class deck in two sections. «Слова»: vocabulary by the card's hashtag. «Граматика»: rules by hashtag, with the cases one level deeper; the case is taken from a hashtag (#давальний) or from the title of a rule about cases. A topic page opens the rules (📖, also those without an example pair) or practice. A word is asked by its meaning or the other way round (2–4 options), a rule by its ❌/✅ pair. A topic is practised in rounds: every word once, no repeats, in chunks of 8 questions (5 for a first session or after a pause of 14+ days) with «▶️ Далі» between them. A chunk opens with something the user already got right; a new round starts with the words missed in the last one. Two right answers in a row = mastered. Only a hash of the item and right/wrong counts are stored, never the lesson text. Shown to `ADMIN_IDS`, `TEACHER_IDS` and members of `DRIP_CHAT_ID` (checked with getChatMember) |
+| Weekly goal | 3 days with any practice per Monday–Sunday week, shown with the streak in weeks in `/topics`, `/progress` and after each session. A streak has one freeze: one missed week keeps it; the freeze comes back after 3 weeks that met the goal |
 | Reminders (`/remind`) | Opt-in, 9:00 / 13:00 / 19:00 (`DRIP_TZ`). At most one a day, never on a day the user already practised or once the weekly goal is met; names the topic of homework added in the last days. After 3 ignored reminders in a row they pause themselves and say so once |
 | `/quiz [#тема]` in the class chat | Posts one anonymous quiz poll from the class deck, with a button that opens `/topics` in the bot. Only in `DRIP_CHAT_ID` and only when someone sends the command: the bot never posts there on its own |
 | "Поясни слово" (`/explain`) | Ukrainian dictionary-style definition of a word or short expression, with part of speech, stress, example and synonyms; never a Russian translation |
@@ -71,17 +69,18 @@ did I get wrong".
 | Audio | gTTS, **only on button press**, generated in memory (no temp files); speech synthesis, not pronunciation assessment |
 | Direction | auto-detection is only a hint; `unknown` → the bot asks; `/direction` pins it |
 | Privacy | `/privacy`, `/delete_my_data`, retention, no names/usernames/message history |
-| "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Як сказати?", "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
+| "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days |
 
-Commands: `/start`, `/help`, `/tr`, `/say`, `/check`, `/explain`, `/mistakes`,
-`/review`, `/practice`, `/progress`, `/topics`, `/remind`, `/remember`, `/direction`, `/privacy`,
-`/delete_my_data`, `/about`,
+Commands: `/topics`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
+`/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
 `/stats`, `/bugs`, `/export_bugs` (admin).
+`/review` and `/practice` were removed: they, and the buttons of the old keyboard,
+bring the new keyboard and open 📚 Теми. `/say` does the same as `/tr`.
 
 **In group chats** the bot stays silent unless asked: it ignores ordinary
 messages and answers only `/tr` (translate the text after the command, or the
-message you reply to), `/check`, `/say`, `/explain` and, in the class chat only,
+message you reply to), `/check`, `/explain` and, in the class chat only,
 `/quiz`. The optional `drip.py` worker can
 post study cards into the same group once a day, at a time drawn at random
 inside a daily window.
@@ -92,7 +91,7 @@ inside a daily window.
 src/bot/
   main.py, app.py, config.py      entry point, wiring, env validation
   handlers/                       Telegram only: common, translation, modes,
-                                  correction, feedback, review, admin
+                                  correction, feedback, topics, remember, admin
   services/                       business logic: dictionary, translation chain,
                                   correction, tts, limits, class deck, topics
                                   (quiz items, sessions), habits (weekly goal)
@@ -125,8 +124,6 @@ MyMemory. Every answer must look like the target language (e.g. no `ы/э/ё/ъ`
 in a Ukrainian result), otherwise the next provider is tried. If the language
 was only guessed, the opposite direction is tried too.
 
-**Як сказати?:** Claude (natural phrasing) → Google Translate → MyMemory.
-
 Providers are called one after another, never in parallel "just in case".
 If a provider returns the input unchanged, it is not treated as a translation.
 
@@ -146,7 +143,7 @@ PYTHONPATH=src python -m bot
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `TELEGRAM_BOT_TOKEN` | **yes** | — | from @BotFather |
-| `ANTHROPIC_API_KEY` | no (recommended) | — | Claude: main translator, `/check`, `/explain`, "Як сказати?" |
+| `ANTHROPIC_API_KEY` | no (recommended) | — | Claude: main translator, `/check`, `/explain` |
 | `GOOGLE_TRANSLATE_API_KEY` | no | — | official Google Cloud Translation API as fallback |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
 | `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction) |
@@ -178,12 +175,11 @@ provider's variables, never in the repository.
 * Sent to third parties: Wiktionary (single words), MyMemory (translation),
   Anthropic (checks/phrasing, if enabled), Google TTS (only when 🔊 is pressed).
 * Stored: chosen direction; for checks only the corrected fragments, the
-  explanation, model name, prompt version and your rating; review cards (the
-  fragment or word, the answer, and when it is due); a product-analytics
+  explanation, model name, prompt version and your rating; own words and mistakes
+  (the fragment or word and the answer); a product-analytics
   log of actions (feature, source, direction, success, latency, text length,
   rating) under a salted pseudonymous key, never the Telegram ID or the text;
-  topic quiz results as a hash of the word or rule plus right/wrong counts
-  (never the word itself); the dates of practice days; the reminder hour, if
+  quiz results as a hash of the word or rule plus right/wrong counts; the dates of practice days; the reminder hour, if
   reminders are on;
   aggregated counters; reports from the "🐞 Помилка" button (only when it is
   pressed): the request, the bot's answer and the user's comment — for photos
