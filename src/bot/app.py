@@ -178,6 +178,15 @@ async def _retention_loop(services: Services) -> None:
         await asyncio.sleep(6 * 3600)
 
 
+async def _repair_cards(services: Services) -> None:
+    from bot.services.card_repair import repair_cards
+
+    try:
+        await repair_cards(services.cards, services.translation)
+    except Exception as exc:  # never crash the bot because of a clean-up
+        logger.warning("card repair failed: %s", type(exc).__name__)
+
+
 def build_application(settings: Settings, services: Services | None = None) -> Application:
     from bot.handlers import register_handlers
 
@@ -185,6 +194,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
     async def post_init(app: Application) -> None:
         app.bot_data["retention_task"] = asyncio.create_task(_retention_loop(services))
+        app.bot_data["repair_task"] = asyncio.create_task(_repair_cards(services))
         from bot.handlers.reminders import reminder_loop
 
         app.bot_data["reminder_task"] = asyncio.create_task(reminder_loop(app.bot, services))
@@ -192,7 +202,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
         await app.bot.set_my_commands(GROUP_COMMANDS, scope=BotCommandScopeAllGroupChats())
 
     async def post_shutdown(app: Application) -> None:
-        for name in ("retention_task", "reminder_task"):
+        for name in ("retention_task", "repair_task", "reminder_task"):
             task = app.bot_data.get(name)
             if task:
                 task.cancel()

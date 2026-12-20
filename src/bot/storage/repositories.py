@@ -127,6 +127,20 @@ class CardsRepository:
         )
         return [self._card(row) for row in reversed(rows)]
 
+    def with_wiki_leftovers(self) -> list[tuple[int, Card]]:
+        """(user_id, card) for words that may have a stray "uk" or "}}" in the translation."""
+        rows = self.db.query(
+            f"SELECT user_id, {_CARD_COLUMNS} FROM cards WHERE kind = 'word' AND ask = 'mean' "
+            "AND (' ' || replace(back, ';', ' ') || ' ' LIKE '% uk %' OR back LIKE '%}}%') ORDER BY id"
+        )
+        return [(row["user_id"], self._card(row)) for row in rows]
+
+    def set_back(self, user_id: int, card_id: int, back: str) -> None:
+        """Only the translation changes: progress and retention stay as they are."""
+        self.db.execute(
+            "UPDATE cards SET back = ? WHERE id = ? AND user_id = ?", (_clean(back, 500), card_id, user_id)
+        )
+
     def touch(self, user_id: int, card_id: int, now: dt.datetime | None = None) -> None:
         """The card was practised: retention counts from this day."""
         self.db.execute(
