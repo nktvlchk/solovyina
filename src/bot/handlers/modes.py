@@ -1,17 +1,12 @@
 """Learner modes on a persistent reply keyboard.
 
-* Як сказати?   — Russian/mixed phrase -> natural Ukrainian
+* Теми          — practice by topic: own words and mistakes, class lessons
 * Перевір мене  — check Ukrainian text, explain 1–3 important mistakes
 * Поясни слово  — meaning, stress, example, audio
-* Мої помилки   — mistakes the user confirmed with "✅ Це помилка"
-* Повторити     — Anki-like cards: those mistakes, plus words they saved
-* Тренування    — up to five typed answers from cards that are due
-* Теми          — one-tap quizzes over the class deck, by topic
-* Запам'ятати   — the next message becomes a card
+* Запам'ятати   — the next message goes to «Мої слова»
 
-A mode applies to the NEXT message only, so the default behavior
-(plain translation) is never "stuck" in a mode. Review and practice start
-immediately. A typed practice answer is handled before translation.
+A plain message is translated, so there is no button for it. A mode applies
+to the NEXT message only, so the default behavior is never "stuck" in a mode.
 """
 
 from __future__ import annotations
@@ -23,37 +18,31 @@ from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
 from bot.handlers.util import command_text, is_private, reply_html, services, track, user_id
-from bot.models.translation import SOURCE_LABELS
-from bot.services.translation import ExplanationUnavailable, TranslationUnavailable
+from bot.services.translation import ExplanationUnavailable
 
-SAY, CHECK, EXPLAIN, MISTAKES, REVIEW, PRACTICE, TOPICS, REMEMBER = (
-    "say",
-    "check",
-    "explain",
-    "mistakes",
-    "review",
-    "practice",
-    "topics",
-    "remember",
-)
+CHECK, EXPLAIN, TOPICS, REMEMBER = ("check", "explain", "topics", "remember")
 MODE_KEY = "mode"
 
 BUTTONS = {
-    "💬 Як сказати?": SAY,
+    "📚 Теми": TOPICS,
     "✍️ Перевір мене": CHECK,
     "📖 Поясни слово": EXPLAIN,
-    "🗂 Мої помилки": MISTAKES,
-    "🃏 Повторити": REVIEW,
-    "🎯 Тренування": PRACTICE,
-    "📚 Теми": TOPICS,
     "📌 Запам'ятати": REMEMBER,
 }
+# Telegram keeps an old keyboard on the phone until the bot sends a new one,
+# so these still arrive as text. Without this they would be translated.
+OLD_BUTTONS = frozenset({"💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"})
+
+MENU_CHANGED = (
+    "🧹 Меню стало простішим.\n\n"
+    "• Повторення, тренування і ваші помилки тепер у «📚 Теми».\n"
+    "• «Як сказати?» більше не потрібна: просто напишіть фразу — перекладу природною українською."
+)
 
 PROMPTS = {
-    SAY: "💬 Надішліть фразу російською або змішану — підкажу природний український варіант.",
     CHECK: "✍️ Надішліть текст українською — перевірю й поясню до трьох головних помилок.",
     EXPLAIN: "📖 Надішліть слово або короткий вислів — поясню значення українською.",
-    REMEMBER: "📌 Надішліть слово або фразу — перекладу і додам картку для повторення.",
+    REMEMBER: "📌 Надішліть слово або фразу — перекладу і додам у «Мої слова».",
 }
 
 
@@ -64,44 +53,30 @@ def modes_keyboard() -> ReplyKeyboardMarkup:
 
 
 async def select_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: str) -> None:
-    from bot.handlers.practice import clear_practice
-
-    clear_practice(context)
-    svc = services(context)
-    if mode == MISTAKES:
-        await show_mistakes(update, context)
-        return
-    if mode == REVIEW:
-        from bot.handlers.review import start_review
-
-        await start_review(update, context)
-        return
-    if mode == PRACTICE:
-        from bot.handlers.practice import start_practice
-
-        await start_practice(update, context)
-        return
     if mode == TOPICS:
         from bot.handlers.topics import show_menu
 
         await show_menu(update, context)
         return
-    if mode == CHECK and not svc.correction.enabled:
+    if mode == CHECK and not services(context).correction.enabled:
         await update.effective_message.reply_text("🔒 Перевірка тексту зараз вимкнена.")
         return
     context.user_data[MODE_KEY] = mode
     await update.effective_message.reply_text(PROMPTS[mode])
 
 
-async def cmd_say(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = command_text(update)
-    if not text and not is_private(update):
-        await update.effective_message.reply_text("💬 Напишіть фразу одразу після команди: /say ваша фраза")
-        return
-    if not text:
-        await select_mode(update, context, SAY)
-        return
-    await run_say(update, context, text)
+async def cmd_moved(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/review, /practice and the buttons of the old keyboard: the new
+    keyboard, then the topics."""
+    from bot.handlers.topics import show_menu
+
+    await update.effective_message.reply_text(MENU_CHANGED, reply_markup=modes_keyboard())
+    await show_menu(update, context)
+
+
+async def on_moved_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Buttons under cards sent before /review and /practice were removed."""
+    await update.callback_query.answer("Цю вправу перенесено в «Теми»: /topics")
 
 
 async def cmd_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -125,50 +100,15 @@ async def cmd_explain(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await run_explain(update, context, text)
 
 
-async def run_say(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
-    from bot.handlers.practice import clear_practice
-    from bot.handlers.translation import guard
-
-    clear_practice(context)
-    if not await guard(update, context, text):
-        return
-    svc = services(context)
-    started = time.monotonic()
-    try:
-        async with svc.concurrency():
-            result = await svc.translation.natural_ukrainian(text, user_id(update))
-    except TranslationUnavailable:
-        await reply_html(
-            update.effective_message, "😔 Зараз не вдалося підібрати варіант. Спробуйте пізніше."
-        )
-        return
-    elapsed = int((time.monotonic() - started) * 1000)
-    svc.metrics.incr("requests.say", elapsed)
-    track(update, context, "say", source=result.source.value, ok=True, latency_ms=elapsed, chars=len(text))
-    source = esc(SOURCE_LABELS[result.source])
-    reply = f"<b>{esc_line(text)}</b>\n\n🇺🇦 {esc(result.text)}\n\n<i>Джерело: {source}</i>"
-    from bot.handlers.bugs import report_button
-    from bot.handlers.review import attach_actions
-    from bot.services.review import ASK_SAY
-
-    report = report_button(svc, update, "say", text, result.source.value)
-    markup = attach_actions(
-        svc, tts_text=result.text, ask=ASK_SAY, front=text, back=result.text, report=report
-    )
-    await reply_html(update.effective_message, reply, reply_markup=markup)
-
-
 async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
-    from bot.handlers.practice import clear_practice
-    from bot.handlers.review import attach_actions
+    from bot.handlers.remember import attach_actions
     from bot.handlers.translation import guard
     from bot.services.review import ASK_MEAN
 
-    clear_practice(context)
     if len(text) > 120 or len(text.split()) > 8:
         await update.effective_message.reply_text(
             "📖 Надішліть одне слово або короткий вислів (до 8 слів). "
-            "Для перекладу довшого тексту використайте /tr."
+            "Довший текст просто надішліть без цієї кнопки — перекладу."
         )
         return
     if not await guard(update, context, text):
@@ -227,9 +167,6 @@ async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
 
 
 async def show_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    from bot.handlers.practice import clear_practice
-
-    clear_practice(context)
     svc = services(context)
     items = svc.corrections.confirmed_for_user(user_id(update), limit=10)
     track(update, context, "mistakes")
@@ -243,29 +180,26 @@ async def show_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     for i, c in enumerate(items, 1):
         lines.append(f"{i}. <s>{esc_line(c.original)}</s> → <b>{esc_line(c.replacement)}</b>")
         lines.append(f"   <i>{esc_line(c.explanation)}</i>")
-    lines += ["", "🃏 Повторити їх картками: /review"]
+    lines += ["", "🎯 Потренувати: /topics → «🗂 Мої помилки»"]
     await reply_html(update.effective_message, "\n".join(lines))
 
 
 async def dispatch(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
-    """Handle a mode button, an open practice answer, or a pending mode."""
+    """Handle a mode button or a pending mode."""
     from bot.handlers.bugs import clear_pending, take_comment
 
-    if text in BUTTONS:
+    if text in BUTTONS or text in OLD_BUTTONS:
         context.user_data.pop(MODE_KEY, None)
         context.user_data.pop("await_check", None)
         clear_pending(context)
-        await select_mode(update, context, BUTTONS[text])
+        if text in OLD_BUTTONS:
+            await cmd_moved(update, context)
+        else:
+            await select_mode(update, context, BUTTONS[text])
         return True
     # Right after "🐞 Помилка" the next message is the comment (it was the
     # last thing the user asked for, so it wins over a pending mode).
     if await take_comment(update, context, text):
-        return True
-    session = context.user_data.get("practice")
-    if isinstance(session, dict) and isinstance(session.get("current"), int):
-        from bot.handlers.practice import submit_practice
-
-        await submit_practice(update, context, text)
         return True
     mode = context.user_data.pop(MODE_KEY, None)
     if context.user_data.pop("await_check", False):
@@ -275,14 +209,11 @@ async def dispatch(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
 
         await run_check(update, context, text)
         return True
-    if mode == SAY:
-        await run_say(update, context, text)
-        return True
     if mode == EXPLAIN:
         await run_explain(update, context, text)
         return True
     if mode == REMEMBER:
-        from bot.handlers.review import run_remember
+        from bot.handlers.remember import run_remember
 
         await run_remember(update, context, text)
         return True

@@ -437,10 +437,17 @@ async def test_learn_mode_takes_the_next_message_and_a_button_cancels_it(make_se
     assert llm.calls == ["lesson"]
 
     await ingest.cmd_learn(make_update("/learn", user_id=5), ctx)
-    button = make_update("💬 Як сказати?", user_id=5)
+    button = make_update("📖 Поясни слово", user_id=5)
     await translation.on_text(button, ctx)
     assert ingest.LEARN_KEY not in ctx.user_data
-    assert "Надішліть фразу" in button.effective_message.sent[-1]["text"]
+    assert "Надішліть слово" in button.effective_message.sent[-1]["text"]
+
+    # A button of the old keyboard is not lesson text either.
+    await ingest.cmd_learn(make_update("/learn", user_id=5), ctx)
+    old = make_update("💬 Як сказати?", user_id=5)
+    await translation.on_text(old, ctx)
+    assert ingest.LEARN_KEY not in ctx.user_data and llm.calls == ["lesson"]
+    assert "Меню стало простішим" in old.effective_message.sent[0]["text"]
 
 
 async def test_missing_deck_tells_the_admin_and_stays_quiet_in_the_class(make_services):

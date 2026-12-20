@@ -201,7 +201,7 @@ is not stored; SQLite keeps the ids of the last batch so undo can find them.
   bot is in that chat (it does not need to be an admin). The bot asks Telegram
   (getChatMember) once and remembers the answer for 6 hours.
 
-Everyone else gets a short note and a pointer to `/practice`.
+Everyone else sees only their own words and mistakes there.
 
 Quiz results, practice days and reminders live in SQLite, so attach the volume
 (see *Persistent storage*); without it they reset on every redeploy.

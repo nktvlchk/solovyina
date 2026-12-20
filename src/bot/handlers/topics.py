@@ -1,8 +1,14 @@
-"""📚 Теми: one-tap quizzes over the class deck, by topic, in a private chat.
+"""📚 Теми: one-tap quizzes by topic, in a private chat. The heart of the bot.
 
-The class deck holds the teacher's material, so the menu is open to admins,
-teachers and members of the class chat (DRIP_CHAT_ID) only. Membership is
-checked with getChatMember and cached in memory.
+Three kinds of material in one menu:
+  * «Мої слова» and «Мої помилки»: the user's own cards, open to everyone;
+  * «Слова»: the vocabulary of the class deck, by topic;
+  * «Граматика»: the rules of the class deck, by topic, the cases one level
+    deeper. A topic page offers practice and the rules themselves to read.
+
+The class deck holds the teacher's material, so its sections are shown to
+admins, teachers and members of the class chat (DRIP_CHAT_ID) only. Membership
+is checked with getChatMember and cached in memory.
 
 /quiz in the class chat posts one anonymous quiz poll there, and only when
 someone asks: the bot never writes into the class chat on its own.
@@ -14,6 +20,7 @@ import logging
 import random
 import secrets
 import time
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -21,33 +28,42 @@ from telegram.constants import ParseMode, PollType
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
-from bot.formatting import esc_line
+from bot.formatting import esc, esc_line
 from bot.handlers.util import command_text, has_real_user, is_private, reply_html, services, track, user_id
 from bot.services.deck import DeckError, load_cards
 from bot.services.habits import format_week, is_returning, local_today, week_status
 from bot.services.topics import (
+    ALL,
+    GRAMMAR,
     NO_TOPIC,
+    OWN_MISTAKES,
+    OWN_WORDS,
     SESSION_SIZE,
     SHORT_SESSION,
+    WORDS,
     DeckCache,
+    Item,
+    RuleItem,
+    Scope,
     bar,
+    find_scope,
     make_poll,
     make_question,
+    personal_items,
     pick_session,
     progress,
-    questions_word,
     recent_topics,
-    round_key,
     score,
-    topics,
+    subtopics,
 )
 
 logger = logging.getLogger(__name__)
 
 SESSION = "topic_quiz"
-MENU = "topic_menu"
 LAST = "topic_last"
-MAX_TOPICS = 12
+MAX_TOPICS = 40  # buttons in one list
+TWO_COLUMNS_FROM = 9
+RULES_PER_PAGE = 4
 MEMBER_TTL = 6 * 3600
 NOT_MEMBER_TTL = 10 * 60
 HISTORY_DAYS = 400  # enough practice days for the week streak
@@ -55,13 +71,26 @@ HISTORY_DAYS = 400  # enough practice days for the week streak
 # A new Random per session; tests replace this to get a fixed order.
 make_rng = random.Random
 
-_NO_ACCESS = (
-    "📚 «Теми» — це слова й правила з уроків нашого класу, тому вони відкриті "
-    "лише учасникам чату класу.\n\nДля власних карток є 🎯 «Тренування» (/practice)."
+SECTIONS = {  # icon, name
+    ALL: ("🔀", "Усе впереміш"),
+    WORDS: ("📚", "Слова"),
+    GRAMMAR: ("🧠", "Граматика"),
+    OWN_WORDS: ("📌", "Мої слова"),
+    OWN_MISTAKES: ("🗂", "Мої помилки"),
+}
+
+_WELCOME = (
+    "📚 <b>Теми</b>\n\n"
+    "Тут тренують слова й помилки: питання, відповідь одним дотиком, прогрес.\n\n"
+    "Поки що порожньо. Теми з'являться самі:\n"
+    "• 📌 <b>Мої слова</b> — напишіть боту слово чи фразу і натисніть «📌 Запам'ятати»;\n"
+    "• 🗂 <b>Мої помилки</b> — надішліть текст через «✍️ Перевір мене» "
+    "і позначте виправлення кнопкою «✅ Це помилка»."
 )
-_NO_DECK = "📚 «Теми» зараз недоступні: колоду уроків не налаштовано."
+_NO_DECK = "📚 Вікторина зараз недоступна: колоду уроків не налаштовано."
 _DECK_FAILED = "😔 Не вдалося завантажити колоду уроків. Спробуйте за хвилину."
 _EMPTY_DECK = "📚 У колоді уроків ще немає слів чи правил для вікторини."
+_GONE = "Цієї теми вже немає. Оберіть іншу: /topics"
 _CLOSED = "Це питання вже закрите."
 
 
@@ -105,16 +134,13 @@ def mark_practice(svc, uid: int) -> bool:
         return False
 
 
-async def can_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    svc = services(context)
-    uid = user_id(update)
+async def is_classmate(bot, svc, uid: int, cache: dict) -> bool:
+    """Admins, teachers and members of the class chat may see the class deck."""
     if uid in svc.settings.admin_ids or uid in svc.settings.teacher_ids:
         return True
     chat_id = svc.settings.drip_chat_id
-    bot = getattr(context, "bot", None)
     if not chat_id or bot is None or not uid:
         return False
-    cache = context.application.bot_data.setdefault("class_members", {})
     now = time.monotonic()
     hit = cache.get(uid)
     if hit is not None and now - hit[1] < (MEMBER_TTL if hit[0] else NOT_MEMBER_TTL):
@@ -133,33 +159,69 @@ async def can_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     return allowed
 
 
-async def _items(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Deck items, or None after telling the user why there are none."""
+async def can_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Whether this user may see the class deck."""
+    cache = context.application.bot_data.setdefault("class_members", {})
+    return await is_classmate(getattr(context, "bot", None), services(context), user_id(update), cache)
+
+
+@dataclass
+class Shelf:
+    """Everything this user can practise and read right now."""
+
+    items: list[Item] = field(default_factory=list)
+    rules: list[RuleItem] = field(default_factory=list)  # to read, with or without an example pair
+    failed: bool = False  # the class deck exists but could not be read
+
+    def find(self, scope_id: str) -> Scope | None:
+        return find_scope(scope_id, [*self.items, *self.rules])
+
+
+def own_items(svc, uid: int) -> list[Item]:
+    from bot.handlers.correction import TYPE_LABELS
+
+    svc.cards.sync_mistakes(uid)
+    cards = svc.cards.deck(uid)
+    kinds = svc.corrections.types_by_card(uid, cards)
+    return personal_items(cards, {card_id: TYPE_LABELS.get(kind, kind) for card_id, kind in kinds.items()})
+
+
+async def shelf(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Shelf:
     svc = services(context)
-    message = update.effective_message
+    own = own_items(svc, user_id(update))
+    result = Shelf(own, [item for item in own if isinstance(item, RuleItem)])
     cache = deck_cache(svc)
-    if cache is None:
-        await message.reply_text(_NO_DECK)
-        return None
-    if not await can_use(update, context):
-        track(update, context, "topics", detail="denied")
-        await message.reply_text(_NO_ACCESS)
-        return None
+    if cache is None or not await can_use(update, context):
+        return result
     try:
-        items = await cache.items()
+        result.items = [*await cache.items(), *own]
+        result.rules += await cache.rules()
     except DeckError:
-        await message.reply_text(_DECK_FAILED)
-        return None
-    if not items:
-        await message.reply_text(_EMPTY_DECK)
-        return None
-    return items
+        result.failed = True
+    return result
 
 
-def _label(topic: str | None) -> str:
-    if topic is None:
-        return "Усе впереміш"
-    return "Без теми" if topic == NO_TOPIC else f"#{topic}"
+def _name(scope: Scope) -> str:
+    """«#медицина», «Відмінки › давальний», «Мої слова»."""
+    if not scope.path:
+        return SECTIONS[scope.section][1]
+    if scope.path == (NO_TOPIC,):
+        return "Без теми"
+    if scope.section == WORDS:
+        return f"#{scope.path[0]}"
+    text = " › ".join(scope.path)
+    return text[:1].upper() + text[1:]
+
+
+def _short(scope: Scope) -> str:
+    """The name on a button: a section with its icon, a topic by its last step."""
+    if not scope.path:
+        return " ".join(SECTIONS[scope.section])
+    return _name(Scope(scope.section, scope.path[-1:]))
+
+
+def _button(text: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text, callback_data=data)
 
 
 async def _show(update: Update, text: str, *, markup=None, edit: bool = False) -> None:
@@ -178,56 +240,144 @@ async def _show(update: Update, text: str, *, markup=None, edit: bool = False) -
 # --------------------------------------------------------------------- menu
 
 
+def _counted(scope: Scope, items: list[Item], stats: dict) -> str:
+    done, total = progress([item for item in items if scope.has(item)], stats)
+    return f"{_short(scope)} · {done}/{total}" if total else _short(scope)
+
+
+def _grid(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
+    width = 2 if len(buttons) >= TWO_COLUMNS_FROM else 1
+    return [buttons[i : i + width] for i in range(0, len(buttons), width)]
+
+
 async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool = False) -> None:
     context.user_data.pop(SESSION, None)
-    items = await _items(update, context)
-    if items is None:
-        return
     svc = services(context)
     uid = user_id(update)
+    found = await shelf(update, context)
+    track(update, context, "topics", detail=None if found.items else "empty")
+    if not found.items and not found.rules:
+        await _show(update, _DECK_FAILED if found.failed else _WELCOME, edit=edit)
+        return
     stats = svc.quiz_progress.stats(uid)
-    listed = topics(items)[:MAX_TOPICS]
-    context.user_data[MENU] = [name for name, _count in listed]
-    rows = []
-    for index, (name, _count) in enumerate(listed):
-        done, total = progress([item for item in items if item.topic == name], stats)
-        rows.append([InlineKeyboardButton(f"{_label(name)} · {done}/{total}", callback_data=f"tq:t:{index}")])
-    rows.append([InlineKeyboardButton("🔀 Усе впереміш", callback_data="tq:t:all")])
-    lines = ["📚 <b>Теми з уроків</b>", ""]
+    everything = [*found.items, *found.rules]
+    sections = [
+        Scope(name)
+        for name in (WORDS, GRAMMAR, OWN_WORDS, OWN_MISTAKES)
+        if any(item.section == name for item in everything)
+    ]
+    rows = [[_button(_counted(scope, found.items, stats), f"tq:o:{scope.id}")] for scope in sections]
+    if len(sections) > 1:
+        rows.append([_button(_short(Scope()), f"tq:p:{Scope().id}")])
+    lines = ["📚 <b>Теми</b>", ""]
     if is_returning(svc.activity.last_day(uid), _today(svc)):
         lines += ["👋 З поверненням! Почнемо з легкого.", ""]
+    if found.failed:
+        lines += [_DECK_FAILED, ""]
     lines += [
         esc_line(week_line(svc, uid)),
         "",
-        f"Оберіть тему. Питання йдуть по колу без повторів, поки не пройдете всю тему, "
-        f"по {SESSION_SIZE} за підхід; відповідь — одним дотиком. "
-        "Числа — скільки слів уже засвоєно (двічі поспіль вірно).",
+        f"Питання йдуть по колу без повторів, по {SESSION_SIZE} за підхід; відповідь — одним дотиком. "
+        "Числа — скільки вже засвоєно (двічі поспіль вірно).",
     ]
-    track(update, context, "topics")
     await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=edit)
 
 
 async def cmd_topics(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    from bot.handlers.practice import clear_practice
-
-    clear_practice(context)
     await show_menu(update, context)
+
+
+async def open_scope(update: Update, context: ContextTypes.DEFAULT_TYPE, scope: Scope, found: Shelf) -> None:
+    """A tap on a section or a topic. Words start at once; a list or a
+    grammar topic opens its page."""
+    if scope.section == OWN_WORDS or (scope.section == WORDS and scope.path):
+        await start_session(update, context, scope, edit=True)
+        return
+    svc = services(context)
+    stats = svc.quiz_progress.stats(user_id(update))
+    inner = subtopics(scope, [*found.rules, *found.items])[:MAX_TOPICS]
+    pool = [item for item in found.items if scope.has(item)]
+    rules = [rule for rule in found.rules if scope.has(rule)]
+    rows = _grid([_button(_counted(child, found.items, stats), f"tq:o:{child.id}") for child in inner])
+    actions = []
+    if pool:
+        text = "🔀 Усе впереміш" if inner else "▶️ Тренувати"
+        actions.append(_button(text, f"tq:p:{scope.id}"))
+    if rules and (scope.path or scope.section == OWN_MISTAKES):
+        text = "📖 Переглянути" if scope.section == OWN_MISTAKES else "📖 Правила"
+        actions.append(_button(text, f"tq:k:{scope.id}:0"))
+    if actions:
+        rows.append(actions)
+    parent = Scope(scope.section, scope.path[:-1]) if scope.path else None
+    rows.append([_button("⬅️ Назад", f"tq:o:{parent.id}" if parent else "tq:h")])
+    lines = [f"{SECTIONS[scope.section][0]} <b>{esc_line(_name(scope))}</b>"]
+    if pool:
+        done, total = progress(pool, stats)
+        lines += ["", f"{bar(score(pool, stats))} засвоєно {done}/{total}"]
+    if inner:
+        lines += ["", "Оберіть тему або тренуйте все разом."]
+    elif scope.section == GRAMMAR and rules:
+        lines += ["", *(f"• {esc_line(rule.title)}" for rule in rules[:8])]
+        if len(rules) > 8:
+            lines.append(f"…і ще {len(rules) - 8}")
+    await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=True)
+
+
+def format_rule(rule: RuleItem) -> str:
+    lines = [f"<b>{esc_line(rule.title)}</b>"]
+    if rule.body:
+        lines.append(esc(rule.body))
+    if rule.right:
+        lines += [f"❌ {esc_line(rule.wrong)}", f"✅ {esc_line(rule.right)}"]
+    return "\n".join(lines)
+
+
+async def read_rules(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, scope: Scope, found: Shelf, page: int
+) -> None:
+    """📖 The rules of a topic (or the user's mistakes), a few per page."""
+    rules = [rule for rule in found.rules if scope.has(rule)]
+    if not rules:
+        await _show(update, _GONE, edit=True)
+        return
+    last = (len(rules) - 1) // RULES_PER_PAGE
+    page = min(max(page, 0), last)
+    shown = rules[page * RULES_PER_PAGE : (page + 1) * RULES_PER_PAGE]
+    head = f"📖 <b>{esc_line(_name(scope))}</b>" + (f" · {page + 1}/{last + 1}" if last else "")
+    rows = []
+    turn = []
+    if page > 0:
+        turn.append(_button("◀️", f"tq:k:{scope.id}:{page - 1}"))
+    if page < last:
+        turn.append(_button("▶️", f"tq:k:{scope.id}:{page + 1}"))
+    if turn:
+        rows.append(turn)
+    if any(scope.has(item) for item in found.items):
+        rows.append([_button("🎯 Тренувати", f"tq:p:{scope.id}")])
+    rows.append([_button("⬅️ Назад", f"tq:o:{scope.id}")])
+    track(update, context, "topics", detail="rules")
+    await _show(
+        update,
+        "\n\n".join([head, *(format_rule(rule) for rule in shown)]),
+        markup=InlineKeyboardMarkup(rows),
+        edit=True,
+    )
 
 
 # ------------------------------------------------------------------ session
 
 
 async def start_session(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str | None, *, edit: bool = False
+    update: Update, context: ContextTypes.DEFAULT_TYPE, scope: Scope, *, edit: bool = False
 ) -> None:
-    items = await _items(update, context)
-    if items is None:
-        return
+    found = await shelf(update, context)
+    items = found.items
     svc = services(context)
     uid = user_id(update)
-    pool = [item for item in items if topic is None or item.topic == topic]
+    pool = [item for item in items if scope.has(item)]
     if not pool:
-        await _show(update, "Цієї теми вже немає в колоді. Оберіть іншу: /topics", edit=edit)
+        empty = _DECK_FAILED if found.failed else _GONE if items else _WELCOME
+        await _show(update, empty, edit=edit)
         return
     stats = svc.quiz_progress.stats(uid)
     last_day = svc.activity.last_day(uid)
@@ -237,7 +387,7 @@ async def start_session(
     rng = make_rng()
     # A round: every item of the topic once, no repeats, then a new round
     # that starts with the ones missed.
-    key = round_key(topic)
+    key = scope.round
     keys = {item.key for item in pool}
     asked = svc.quiz_rounds.asked(uid, key) & keys
     left = [item for item in pool if item.key not in asked]
@@ -251,7 +401,7 @@ async def start_session(
         return
     session = {
         "id": secrets.token_hex(3),
-        "topic": topic,
+        "scope": scope,
         "round": key,
         "questions": questions,
         "i": 0,
@@ -259,20 +409,19 @@ async def start_session(
         "open": True,
     }
     context.user_data[SESSION] = session
-    context.user_data[LAST] = topic
+    context.user_data[LAST] = scope
     track(update, context, "quiz", detail="returning" if returning else "start")
     intro = None
     if returning:
         intro = "👋 З поверненням! Короткий підхід, почнемо з того, що ви вже знаєте."
     elif first_time:
-        count = len(questions)
-        intro = f"Перший раз — {count} коротких {questions_word(count)}. Поїхали!"
+        intro = f"Перший раз, тож підхід короткий. Питань: {len(questions)}. Поїхали!"
     if intro and edit:
         await _show(update, intro, edit=True)
     elif intro:
         await update.effective_message.reply_text(intro)
     elif edit:
-        await _show(update, f"🎯 {esc_line(_label(topic))}", edit=True)
+        await _show(update, f"🎯 {esc_line(_name(scope))}", edit=True)
     await _ask(update, session)
 
 
@@ -288,7 +437,7 @@ def _keyboard(session: dict, index: int) -> InlineKeyboardMarkup:
 
 
 def _header(session: dict, index: int) -> str:
-    return f"🎯 <b>{esc_line(_label(session['topic']))}</b> · {index + 1}/{len(session['questions'])}"
+    return f"🎯 <b>{esc_line(_name(session['scope']))}</b> · {index + 1}/{len(session['questions'])}"
 
 
 async def _ask(update: Update, session: dict) -> None:
@@ -320,7 +469,10 @@ async def _answer(
     svc = services(context)
     uid = user_id(update)
     svc.quiz_progress.record(uid, question.key, ok)
-    svc.quiz_rounds.add(uid, session.get("round") or round_key(session["topic"]), question.key)
+    svc.quiz_rounds.add(uid, session["round"], question.key)
+    svc.practice.record(uid, ok)
+    if question.card_id:
+        svc.cards.touch(uid, question.card_id)
     first_today = mark_practice(svc, uid)
     if ok:
         session["right"] += 1
@@ -349,20 +501,18 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     svc = services(context)
     uid = user_id(update)
     total = len(session["questions"])
-    try:
-        items = await deck_cache(svc).items()
-    except Exception:  # the summary must not fail because the deck did
-        items = []
-    topic = session["topic"]
-    pool = [item for item in items if topic is None or item.topic == topic]
+    scope = session["scope"]
+    found = await shelf(update, context)
+    pool = [item for item in found.items if scope.has(item)]
     keys = {item.key for item in pool}
-    passed = len(svc.quiz_rounds.asked(uid, session.get("round") or round_key(topic)) & keys)
+    passed = len(svc.quiz_rounds.asked(uid, session["round"]) & keys)
     round_over = bool(pool) and passed >= len(pool)
     if round_over:
+        whole = f" Усі {len(pool)} — у цьому колі." if len(pool) > 1 else ""
         lines = [
             "🎉 <b>Тему пройдено!</b>",
             "",
-            f"Вірно: {session['right']} з {total}. Усі {len(pool)} — у цьому колі.",
+            f"Вірно: {session['right']} з {total}.{whole}",
             "Наступне коло почнеться зі слів, де були помилки.",
         ]
     else:
@@ -372,22 +522,17 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     if pool:
         stats = svc.quiz_progress.stats(uid)
         done, count = progress(pool, stats)
-        lines.append(f"{esc_line(_label(topic))} {bar(score(pool, stats))} засвоєно {done}/{count}")
+        lines.append(f"{esc_line(_name(scope))} {bar(score(pool, stats))} засвоєно {done}/{count}")
     today = _today(svc)
     status = week_status(svc.activity.days(uid, today - timedelta(days=HISTORY_DAYS)), today)
     lines += ["", esc_line(format_week(status))]
     if session.get("first_today") and status.done == status.goal:
         lines.append("🎉 Тижневу ціль виконано!")
     track(update, context, "quiz", detail="done")
-    markup = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton("🔁 Ще коло" if round_over else "▶️ Далі", callback_data="tq:r"),
-                InlineKeyboardButton("📚 Інша тема", callback_data="tq:m"),
-            ]
-        ]
-    )
-    await reply_html(update.effective_message, "\n".join(lines), reply_markup=markup)
+    rows = [[_button("🔁 Ще коло" if round_over else "▶️ Далі", "tq:r"), _button("📚 Інша тема", "tq:m")]]
+    if scope.section == GRAMMAR and scope.path:
+        rows.append([_button("📖 Правила", f"tq:k:{scope.id}:0")])
+    await reply_html(update.effective_message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(rows))
 
 
 # ---------------------------------------------------------------- callbacks
@@ -396,20 +541,23 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
 async def start_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """From a reminder: the newest lesson topic, or everything mixed."""
     svc = services(context)
-    if not await can_use(update, context) or deck_cache(svc) is None:
-        from bot.handlers.practice import start_practice
-
-        await start_practice(update, context)
-        return
-    try:
-        cards = await deck_cache(svc).cards()
-    except DeckError:
-        cards = []
-    fresh = recent_topics(cards or [], _today(svc))
-    await start_session(update, context, fresh[0] if fresh else None)
+    cache = deck_cache(svc)
+    scope = Scope()
+    if cache is not None and await can_use(update, context):
+        try:
+            fresh = recent_topics(await cache.cards() or [], _today(svc))
+            items = [item for item in await cache.items() if fresh and item.topic == fresh[0]]
+        except DeckError:
+            items = []
+        if items:
+            words = [item for item in items if item.section == WORDS]
+            scope = Scope((words or items)[0].section, (words or items)[0].path)
+    await start_session(update, context, scope)
 
 
 async def on_topics_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """tq:a answer · tq:o open · tq:p practise · tq:k rules · tq:r next ·
+    tq:m menu in a new message · tq:h menu in place · tq:new from a reminder."""
     query = update.callback_query
     if query is None:
         return
@@ -427,29 +575,31 @@ async def on_topics_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await _answer(update, context, parts[2], index, option)
         return
     await query.answer()
-    if action == "m":
-        await show_menu(update, context)
-        return
-    if action == "r":
-        if LAST not in context.user_data:  # forgotten after a restart: let them pick again
-            await show_menu(update, context)
-            return
-        await start_session(update, context, context.user_data.get(LAST))
-        return
     if action == "new":
         await start_new(update, context)
         return
-    if action == "t" and len(parts) == 3:
-        if parts[2] == "all":
-            await start_session(update, context, None, edit=True)
-            return
-        menu = context.user_data.get(MENU)
-        try:
-            topic = menu[int(parts[2])]
-        except (TypeError, ValueError, IndexError):
+    if parts[1:] == ["t", "all"]:  # a menu sent by an older version
+        await start_session(update, context, Scope(), edit=True)
+        return
+    if action == "r" and isinstance(context.user_data.get(LAST), Scope):
+        await start_session(update, context, context.user_data[LAST])
+        return
+    if action in {"o", "p", "k"} and len(parts) >= 3:
+        found = await shelf(update, context)
+        scope = found.find(parts[2])
+        if scope is None:  # the topic is gone or renamed
             await show_menu(update, context, edit=True)
-            return
-        await start_session(update, context, topic, edit=True)
+        elif action == "o":
+            await open_scope(update, context, scope, found)
+        elif action == "p":
+            await start_session(update, context, scope, edit=True)
+        else:
+            page = int(parts[3]) if len(parts) == 4 and parts[3].isdigit() else 0
+            await read_rules(update, context, scope, found, page)
+        return
+    # "tq:m", "tq:r" forgotten after a restart: a new message. "tq:h" and the
+    # buttons of menus sent by older versions: the menu in place.
+    await show_menu(update, context, edit=action not in {"m", "r"})
 
 
 # ------------------------------------------------------------- class chat

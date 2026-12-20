@@ -22,9 +22,9 @@ from bot.handlers import (
     ingest,
     modes,
     picture,
-    practice,
+    progress,
+    remember,
     reminders,
-    review,
     topics,
     translation,
 )
@@ -32,8 +32,8 @@ from bot.handlers import (
 logger = logging.getLogger(__name__)
 
 # Private chats get everything. In groups the bot stays silent unless asked:
-# only /tr, /check, /say, /explain, /quiz (class chat only) and the admin-only
-# /del get a reply.
+# only /tr, /check, /explain, /quiz (class chat only) and the admin-only /del
+# get a reply.
 # One extra handler watches the class chat for the teacher's lessons and
 # updates the deck without sending anything back into that chat.
 PRIVATE = filters.ChatType.PRIVATE
@@ -56,15 +56,13 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("delete_my_data", common.cmd_delete_my_data, filters=PRIVATE))
     app.add_handler(CommandHandler("direction", translation.cmd_direction, filters=PRIVATE))
     app.add_handler(CommandHandler("check", correction.cmd_check, filters=ANY_CHAT))
-    app.add_handler(CommandHandler("say", modes.cmd_say, filters=ANY_CHAT))
     app.add_handler(CommandHandler("explain", modes.cmd_explain, filters=ANY_CHAT))
     app.add_handler(CommandHandler("del", admin.cmd_delete_bot_message, filters=ANY_CHAT))
-    app.add_handler(CommandHandler(["tr", "translate"], translation.cmd_translate, filters=ANY_CHAT))
+    app.add_handler(CommandHandler(["tr", "translate", "say"], translation.cmd_translate, filters=ANY_CHAT))
     app.add_handler(CommandHandler("mistakes", modes.cmd_mistakes, filters=PRIVATE))
-    app.add_handler(CommandHandler("review", review.cmd_review, filters=PRIVATE))
-    app.add_handler(CommandHandler("practice", practice.cmd_practice, filters=PRIVATE))
-    app.add_handler(CommandHandler("progress", practice.cmd_progress, filters=PRIVATE))
-    app.add_handler(CommandHandler("remember", review.cmd_remember, filters=PRIVATE))
+    app.add_handler(CommandHandler(["review", "practice"], modes.cmd_moved, filters=PRIVATE))
+    app.add_handler(CommandHandler("progress", progress.cmd_progress, filters=PRIVATE))
+    app.add_handler(CommandHandler("remember", remember.cmd_remember, filters=PRIVATE))
     app.add_handler(CommandHandler("topics", topics.cmd_topics, filters=PRIVATE))
     app.add_handler(CommandHandler("quiz", topics.cmd_quiz, filters=ANY_CHAT))
     app.add_handler(CommandHandler("remind", reminders.cmd_remind, filters=PRIVATE))
@@ -90,9 +88,8 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(feedback.on_feedback_callback, pattern=r"^fb:"))
     app.add_handler(CallbackQueryHandler(bugs.on_report_callback, pattern=r"^bug:"))
     app.add_handler(CallbackQueryHandler(bugs.on_prompt_callback, pattern=r"^bug[sx]:"))
-    app.add_handler(CallbackQueryHandler(review.on_review_callback, pattern=r"^rv:"))
-    app.add_handler(CallbackQueryHandler(review.on_remember_callback, pattern=r"^mem:"))
-    app.add_handler(CallbackQueryHandler(practice.on_practice_callback, pattern=r"^pr:"))
+    app.add_handler(CallbackQueryHandler(modes.on_moved_callback, pattern=r"^(rv|pr):"))
+    app.add_handler(CallbackQueryHandler(remember.on_remember_callback, pattern=r"^mem:"))
     app.add_handler(CallbackQueryHandler(topics.on_topics_callback, pattern=r"^tq:"))
     app.add_handler(CallbackQueryHandler(reminders.on_remind_callback, pattern=r"^rm:"))
     app.add_handler(CallbackQueryHandler(ingest.on_forward_callback, pattern=r"^lsn:"))

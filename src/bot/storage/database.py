@@ -47,9 +47,10 @@ CREATE TABLE IF NOT EXISTS corrections (
 );
 CREATE INDEX IF NOT EXISTS idx_corrections_user ON corrections(user_id);
 
--- Personal Anki-like deck. `kind` is mistake (a confirmed correction) or word
--- (something the user asked to remember). Scheduling columns are SM-2-ish;
--- due_at is UTC 'YYYY-MM-DD HH:MM:SS'.
+-- Personal deck, practised in 📚 Теми. `kind` is mistake (a confirmed
+-- correction) or word (something the user asked to remember). ease,
+-- interval_days, reps, lapses and due_at belonged to /review: unused now,
+-- kept so that the change needs no migration and can be rolled back.
 CREATE TABLE IF NOT EXISTS cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -70,8 +71,8 @@ CREATE TABLE IF NOT EXISTS cards (
 );
 CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(user_id, due_at);
 
--- One row per typed practice answer. Stores only whether it was right,
--- never the answer itself.
+-- One row per quiz answer. Stores only whether it was right, never the
+-- question or the answer itself.
 CREATE TABLE IF NOT EXISTS practice_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,

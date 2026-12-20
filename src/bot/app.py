@@ -8,6 +8,7 @@ import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
+from telegram import BotCommandScopeAllGroupChats
 from telegram.ext import Application, ApplicationBuilder
 
 from bot.config import Settings
@@ -188,6 +189,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
         app.bot_data["reminder_task"] = asyncio.create_task(reminder_loop(app.bot, services))
         await app.bot.set_my_commands(COMMANDS)
+        await app.bot.set_my_commands(GROUP_COMMANDS, scope=BotCommandScopeAllGroupChats())
 
     async def post_shutdown(app: Application) -> None:
         for name in ("retention_task", "reminder_task"):
@@ -211,22 +213,27 @@ def build_application(settings: Settings, services: Services | None = None) -> A
     return app
 
 
+# The command menu of a private chat. /tr is not here: a plain message is
+# translated anyway.
 COMMANDS = [
-    ("start", "Почати"),
-    ("help", "Як користуватися"),
-    ("tr", "Перекласти текст (або відповідь на повідомлення)"),
-    ("say", "Як сказати? Природний український варіант"),
+    ("topics", "Теми: тренування слів, помилок і граматики"),
     ("check", "Перевір мене: перевірка тексту"),
     ("explain", "Пояснити слово українською"),
-    ("mistakes", "Мої помилки"),
-    ("review", "Повторити картки"),
-    ("practice", "Тренування: до п'яти відповідей"),
-    ("topics", "Слова з уроків: тренування за темами"),
+    ("remember", "Запам'ятати слово"),
+    ("mistakes", "Мої помилки списком"),
     ("progress", "Прогрес за тиждень"),
     ("remind", "Нагадування потренуватися"),
-    ("remember", "Запам'ятати слово"),
     ("direction", "Напрям перекладу"),
+    ("help", "Як користуватися"),
+    ("start", "Почати"),
     ("privacy", "Які дані обробляються"),
     ("delete_my_data", "Видалити мої дані"),
     ("about", "Про проєкт і джерела"),
+]
+# In a group the bot answers only to these.
+GROUP_COMMANDS = [
+    ("tr", "Перекласти текст (або відповідь на повідомлення)"),
+    ("check", "Перевірка тексту"),
+    ("explain", "Пояснити слово українською"),
+    ("quiz", "Питання з уроків (у чаті класу)"),
 ]

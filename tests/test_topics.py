@@ -10,14 +10,18 @@ import drip
 import pytest
 
 from bot.handlers import common, topics, translation
-from bot.services.deck import Added, DeckEditor, load_cards
+from bot.services.deck import Added, DeckEditor, DeckError, load_cards
 from bot.services.topics import (
+    GRAMMAR,
     NO_TOPIC,
+    WORDS,
     DeckCache,
     RuleItem,
+    Scope,
     VocabItem,
     bar,
     extract_items,
+    extract_rules,
     make_poll,
     make_question,
     pick_session,
@@ -25,8 +29,8 @@ from bot.services.topics import (
     recent_topics,
     round_key,
     score,
+    subtopics,
 )
-from bot.services.topics import topics as topic_list
 from bot.storage.repositories import DeckBatchRepository, ItemStats
 from tests.conftest import make_context, make_update
 
@@ -88,7 +92,7 @@ DECK = """# deck
 
 <!-- CARDS_END -->
 """
-WORDS = ("блаки́тний", "си́ній", "жо́втий", "зеле́ний", "лі́кар", "лі́ки", "апте́ка", "Олено")
+LESSON_WORDS = ("блаки́тний", "си́ній", "жо́втий", "зеле́ний", "лі́кар", "лі́ки", "апте́ка", "Олено")
 
 
 class MemoryDeck:
@@ -143,6 +147,21 @@ def _ctx(svc, bot=None, **kwargs):
     return ctx
 
 
+def _labels(markup):
+    return [button.text for row in markup.inline_keyboard for button in row]
+
+
+async def _tap(ctx, data, user_id=1):
+    update = make_update(callback=data, user_id=user_id)
+    await topics.on_topics_callback(update, ctx)
+    return update
+
+
+MEDICINE = Scope(WORDS, ("медицина",))
+BODY = Scope(WORDS, ("тіло",))
+DATIVE = Scope(GRAMMAR, ("відмінки", "давальний"))
+
+
 # ------------------------------------------------------------------ deck items
 
 
@@ -166,8 +185,14 @@ def test_items_come_from_word_lists_and_rule_pairs_only():
 
 def test_topics_newest_lesson_first_and_no_topic_last():
     items = [*_items(), VocabItem("k", NO_TOPIC, "слово", "щось")]
-    assert [name for name, _ in topic_list(items)] == ["медицина", "кольори", "кличний", NO_TOPIC]
-    assert dict(topic_list(items))["кольори"] == 4
+    words = subtopics(Scope(WORDS), items)
+    assert [scope.path for scope in words] == [("медицина",), ("кольори",), (NO_TOPIC,)]
+    assert sum(words[1].has(item) for item in items) == 4
+    # A rule about one case sits one level deeper, whatever its first hashtag.
+    assert [scope.path for scope in subtopics(Scope(GRAMMAR), items)] == [("відмінки",)]
+    assert [scope.path for scope in subtopics(Scope(GRAMMAR, ("відмінки",)), items)] == [
+        ("відмінки", "кличний")
+    ]
 
 
 def test_recent_topics_are_dated_homework():
@@ -278,12 +303,11 @@ async def test_topics_button_opens_the_menu_for_an_admin(make_services):
     ctx = _ctx(svc)
     update = make_update("📚 Теми")
     await translation.on_text(update, ctx)
-    sent = update.effective_message.sent[-1]
-    assert "Теми з уроків" in sent["text"]
-    labels = [button.text for row in sent["reply_markup"].inline_keyboard for button in row]
-    assert labels[0] == "#медицина · 0/3"
-    assert labels[-1] == "🔀 Усе впереміш"
-    assert ctx.user_data[topics.MENU][0] == "медицина"
+    labels = _labels(update.effective_message.sent[-1]["reply_markup"])
+    assert labels == ["📚 Слова · 0/7", "🧠 Граматика · 0/1", "🔀 Усе впереміш"]
+    words = await _tap(ctx, f"tq:o:{Scope(WORDS).id}")
+    labels = _labels(words.callback_query.markup)
+    assert labels == ["#медицина · 0/3", "#кольори · 0/4", "🔀 Усе впереміш", "⬅️ Назад"]
 
 
 async def test_class_members_get_in_and_others_do_not(make_services):
@@ -292,35 +316,30 @@ async def test_class_members_get_in_and_others_do_not(make_services):
     bot = FakeBot(status="left")
     ctx = _ctx(svc, bot)
     await topics.cmd_topics(outsider, ctx)
-    assert "лише учасникам чату класу" in outsider.effective_message.sent[-1]["text"]
+    assert "Поки що порожньо" in outsider.effective_message.sent[-1]["text"]
     member = make_update("/topics", user_id=3)
     await topics.cmd_topics(member, _ctx(svc, FakeBot(status="member")))
-    assert "Теми з уроків" in member.effective_message.sent[-1]["text"]
+    assert "Граматика" in str(_labels(member.effective_message.sent[-1]["reply_markup"]))
     # The answer is cached: no second getChatMember call for the outsider.
     await topics.cmd_topics(make_update("/topics", user_id=2), ctx)
     assert bot.member_checks == 1
+    # A button copied from a classmate's menu does not open the class deck either.
+    tap = await _tap(ctx, f"tq:p:{MEDICINE.id}", user_id=2)
+    assert topics.SESSION not in ctx.user_data
+    assert "#медицина" not in str(tap.callback_query.edited_text)
 
 
 async def test_without_class_chat_only_admins(make_services):
     svc = _svc(make_services)
     update = make_update("/topics", user_id=2)
     await topics.cmd_topics(update, _ctx(svc, FakeBot(status="member")))
-    assert "лише учасникам" in update.effective_message.sent[-1]["text"]
-
-
-async def test_menu_without_deck_says_so(make_services):
-    svc = make_services(ADMIN_IDS="1")
-    update = make_update("/topics")
-    await topics.cmd_topics(update, _ctx(svc))
-    assert "не налаштовано" in update.effective_message.sent[-1]["text"]
+    assert "Поки що порожньо" in update.effective_message.sent[-1]["text"]
 
 
 async def test_full_session_records_progress_and_ends_with_a_summary(make_services):
     svc = _svc(make_services)
     ctx = _ctx(svc)
-    await topics.cmd_topics(make_update("/topics"), ctx)
-    pick = make_update(callback="tq:t:0")
-    await topics.on_topics_callback(pick, ctx)
+    pick = await _tap(ctx, f"tq:o:{MEDICINE.id}")
     first = pick.effective_message.sent[-1]
     assert "#медицина" in first["text"] and "1/3" in first["text"]  # first time: short session
     session = ctx.user_data[topics.SESSION]
@@ -412,7 +431,7 @@ async def test_no_lesson_text_is_stored(make_services):
     for table in svc.db.query("SELECT name FROM sqlite_master WHERE type = 'table'"):
         dump.append(str([dict(row) for row in svc.db.query(f"SELECT * FROM {table['name']}")]))
     text = "\n".join(dump)
-    for word in WORDS:
+    for word in LESSON_WORDS:
         assert word not in text and word.replace("\u0301", "") not in text
 
 
@@ -428,22 +447,133 @@ async def test_delete_my_data_removes_quiz_results_days_and_reminders(make_servi
     assert svc.reminders.get(1) is None
 
 
-async def test_practice_and_review_also_count_as_practice_days(make_services):
-    from bot.services.review import ASK_MEAN
-
-    svc = _svc(make_services)
-    svc.cards.save_word(1, ASK_MEAN, "кіт", "кот")
-    ctx = _ctx(svc)
-    await translation.on_text(make_update("🎯 Тренування"), ctx)
-    await translation.on_text(make_update("кот"), ctx)
-    assert svc.activity.last_day(1) is not None
-
-
 async def test_deep_link_from_the_class_chat_opens_topics(make_services):
     svc = _svc(make_services)
     update = make_update("/start topics")
     await common.cmd_start(update, _ctx(svc, args=["topics"]))
-    assert "Теми з уроків" in update.effective_message.sent[-1]["text"]
+    assert "📚 <b>Теми</b>" in update.effective_message.sent[-1]["text"]
+
+
+async def test_a_deck_that_does_not_load_leaves_the_own_words(make_services):
+    svc = _svc(make_services)
+    svc.cards.save_word(1, "mean", "кіт", "кот")
+
+    async def broken():
+        raise DeckError("HTTP 503")
+
+    svc.deck.store.read = broken
+    update = make_update("/topics")
+    await topics.cmd_topics(update, _ctx(svc))
+    sent = update.effective_message.sent[-1]
+    assert "Не вдалося завантажити" in sent["text"]
+    assert _labels(sent["reply_markup"]) == ["📌 Мої слова · 0/1"]
+
+
+async def test_buttons_of_the_old_menu_open_the_new_one(make_services):
+    ctx = _ctx(_svc(make_services))
+    update = await _tap(ctx, "tq:t:0")
+    assert "📚 <b>Теми</b>" in update.callback_query.edited_text[-1]
+    assert topics.SESSION not in ctx.user_data
+
+
+# ----------------------------------------------------------------- grammar
+
+GRAMMAR_DECK = DECK.replace(
+    "<!-- CARDS_END -->",
+    """---
+
+<!-- R10 -->
+🧠 Давальний відмінок: -ові, -еві
+
+Назви людей чоловічого роду в давальному мають закінчення -ові, -еві (або -у, -ю).
+
+❌ Я допоміг учня
+✅ Я допоміг учневі
+
+#правило #відмінки #складне
+
+---
+
+<!-- R11 -->
+🧠 Родовий відмінок однини
+
+❌ немає час
+✅ немає часу
+
+#правило #родовий
+
+---
+
+<!-- R12 -->
+🧠 Відмінність між «та» і «й»
+
+❌ Аліна й Єва
+✅ Аліна і Єва
+
+#правило #сполучники
+
+<!-- CARDS_END -->""",
+)
+
+
+def _grammar_ctx(make_services):
+    svc = _svc(make_services)
+    svc.deck.store.text = GRAMMAR_DECK
+    return _ctx(svc)
+
+
+async def test_grammar_goes_from_cases_to_one_case(make_services):
+    ctx = _grammar_ctx(make_services)
+    grammar = await _tap(ctx, f"tq:o:{Scope(GRAMMAR).id}")
+    labels = _labels(grammar.callback_query.markup)
+    # «Відмінність» is not a case; the rule without a pair (#інше) can only be read.
+    assert labels[:3] == ["Сполучники · 0/1", "Відмінки · 0/3", "Без теми"]
+    cases = await _tap(ctx, f"tq:o:{Scope(GRAMMAR, ('відмінки',)).id}")
+    labels = _labels(cases.callback_query.markup)
+    assert labels[:3] == ["Родовий · 0/1", "Давальний · 0/1", "Кличний · 0/1"]  # the school order
+    assert labels[3:] == ["🔀 Усе впереміш", "📖 Правила", "⬅️ Назад"]
+    page = await _tap(ctx, f"tq:o:{DATIVE.id}")
+    assert "Відмінки › давальний" in page.callback_query.edited_text[-1]
+    assert _labels(page.callback_query.markup) == ["▶️ Тренувати", "📖 Правила", "⬅️ Назад"]
+
+
+async def test_rule_is_read_then_practised_with_the_reason(make_services):
+    ctx = _grammar_ctx(make_services)
+    rules = await _tap(ctx, f"tq:k:{DATIVE.id}:0")
+    text = rules.callback_query.edited_text[-1]
+    assert "закінчення -ові, -еві" in text and "✅ Я допоміг учневі" in text
+    assert _labels(rules.callback_query.markup) == ["🎯 Тренувати", "⬅️ Назад"]
+    await _tap(ctx, f"tq:p:{DATIVE.id}")
+    session = ctx.user_data[topics.SESSION]
+    done = await _tap(ctx, f"tq:a:{session['id']}:0:{1 - session['questions'][0].correct}")
+    # Why it is so, right under the answer.
+    assert "закінчення -ові, -еві" in done.callback_query.edited_text[-1]
+    assert "📖 Правила" in _labels(done.effective_message.sent[-1]["reply_markup"])
+
+
+async def test_long_list_of_rules_has_pages(make_services, monkeypatch):
+    monkeypatch.setattr(topics, "RULES_PER_PAGE", 2)
+    ctx = _grammar_ctx(make_services)
+    cases = Scope(GRAMMAR, ("відмінки",))
+    first = await _tap(ctx, f"tq:k:{cases.id}:0")
+    assert "1/2" in first.callback_query.edited_text[-1]
+    assert _labels(first.callback_query.markup)[0] == "▶️"
+    last = await _tap(ctx, f"tq:k:{cases.id}:99")
+    assert "2/2" in last.callback_query.edited_text[-1]
+    assert _labels(last.callback_query.markup)[0] == "◀️"
+
+
+def test_a_rule_without_a_pair_is_read_but_not_asked():
+    cards = load_cards(DECK)
+    assert "Правило без прикладу" in {rule.title for rule in extract_rules(cards)}
+    assert "Правило без прикладу" not in {getattr(item, "title", "") for item in extract_items(cards)}
+
+
+def test_scope_ids_fit_callback_data_and_word_rounds_keep_their_key():
+    assert len(f"tq:k:{DATIVE.id}:999".encode()) <= 64
+    assert Scope(WORDS, ("тіло",)).round == round_key("тіло")
+    assert Scope().round == round_key(None)
+    assert Scope(GRAMMAR, ("тіло",)).round != round_key("тіло")
 
 
 # --------------------------------------------------------------- class chat
@@ -542,11 +672,8 @@ async def test_a_topic_goes_round_without_repeats_in_chunks_of_eight(make_servic
     svc = _round_svc(make_services)
     svc.activity.mark(1, date.today())  # not a first-timer: full chunks of 8
     ctx = _ctx(svc)
-    await topics.cmd_topics(make_update("/topics"), ctx)
-    assert ctx.user_data[topics.MENU][0] == "тіло"
     seen: list[str] = []
-    last = make_update(callback="tq:t:0")
-    await topics.on_topics_callback(last, ctx)
+    last = await _tap(ctx, f"tq:o:{BODY.id}")
     for chunk in range(3):  # 20 words: 8 + 8 + 4
         session = ctx.user_data[topics.SESSION]
         assert len(session["questions"]) == (8 if chunk < 2 else 4)
@@ -569,8 +696,7 @@ async def test_missed_words_open_the_next_round(make_services):
     svc = _round_svc(make_services)
     svc.activity.mark(1, date.today())
     ctx = _ctx(svc)
-    await topics.cmd_topics(make_update("/topics"), ctx)
-    await topics.on_topics_callback(make_update(callback="tq:t:0"), ctx)
+    await _tap(ctx, f"tq:o:{BODY.id}")
     missed = None
     for chunk in range(3):
         session = ctx.user_data[topics.SESSION]
@@ -596,8 +722,7 @@ async def test_missed_words_open_the_next_round(make_services):
 async def test_unanswered_questions_stay_in_the_round(make_services):
     svc = _round_svc(make_services)
     ctx = _ctx(svc)
-    await topics.cmd_topics(make_update("/topics"), ctx)
-    await topics.on_topics_callback(make_update(callback="tq:t:0"), ctx)
+    await _tap(ctx, f"tq:o:{BODY.id}")
     session = ctx.user_data[topics.SESSION]
     first = session["questions"][0]
     await topics.on_topics_callback(make_update(callback=f"tq:a:{session['id']}:0:{first.correct}"), ctx)
@@ -609,7 +734,7 @@ async def test_next_after_a_restart_shows_the_menu(make_services):
     ctx = _ctx(svc)
     update = make_update(callback="tq:r")
     await topics.on_topics_callback(update, ctx)
-    assert "Теми з уроків" in update.effective_message.sent[-1]["text"]
+    assert "📚 <b>Теми</b>" in update.effective_message.sent[-1]["text"]
 
 
 async def test_delete_my_data_clears_rounds(make_services):

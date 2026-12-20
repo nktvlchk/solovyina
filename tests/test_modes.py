@@ -18,22 +18,52 @@ EXPLANATION = json.dumps(
 )
 
 
-async def test_say_mode_is_one_shot(make_services):
-    svc = make_services(llm=FakeLLM(phrase="Як справи?"), ANTHROPIC_API_KEY="k")
-    ctx = make_context(svc)
-    await th.on_text(make_update("💬 Як сказати?"), ctx)
-    update = make_update("как дела")
-    await th.on_text(update, ctx)
-    assert "Як справи?" in update.effective_message.sent[-1]["text"]
-    assert modes.MODE_KEY not in ctx.user_data  # next message is a normal translation
+def _labels(markup):
+    rows = getattr(markup, "keyboard", None) or markup.inline_keyboard
+    return [getattr(button, "text", button) for row in rows for button in row]
 
 
-async def test_say_without_model_uses_translator(make_services):
-    svc = make_services(mymemory=FakeMyMemory({"как дела": "як справи"}))
-    update = make_update("/say как дела")
-    await modes.cmd_say(update, make_context(svc, args=["как", "дела"]))
-    text = update.effective_message.sent[-1]["text"]
-    assert "як справи" in text and "MyMemory" in text
+def test_keyboard_has_four_buttons():
+    assert _labels(modes.modes_keyboard()) == [
+        "📚 Теми",
+        "✍️ Перевір мене",
+        "📖 Поясни слово",
+        "📌 Запам'ятати",
+    ]
+
+
+async def test_plain_phrase_and_say_are_the_same_translation(make_services):
+    auto = json.dumps({"source": "ru", "translation": "Як справи?"}, ensure_ascii=False)
+    for text, handler in (("как дела", th.on_text), ("/say как дела", th.cmd_translate)):
+        llm = FakeLLM(auto=auto)
+        svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+        update = make_update(text)
+        await handler(update, make_context(svc))
+        assert "Як справи?" in update.effective_message.sent[-1]["text"]
+        assert llm.calls == ["auto"]
+
+
+async def test_buttons_of_the_old_keyboard_bring_the_new_one_and_are_not_translated(make_services):
+    for text in ("💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"):
+        llm = FakeLLM(auto="{}")
+        ctx = make_context(make_services(llm=llm, ANTHROPIC_API_KEY="k"))
+        ctx.user_data[modes.MODE_KEY] = modes.CHECK
+        update = make_update(text)
+        await th.on_text(update, ctx)
+        notice, menu = update.effective_message.sent
+        assert "Меню стало простішим" in notice["text"]
+        assert _labels(notice["reply_markup"])[0] == "📚 Теми"
+        assert "Теми" in menu["text"]
+        assert llm.calls == [] and modes.MODE_KEY not in ctx.user_data
+
+
+async def test_removed_commands_and_their_old_buttons_point_to_topics(make_services):
+    update = make_update("/review")
+    await modes.cmd_moved(update, make_context(make_services()))
+    assert "Теми" in update.effective_message.sent[-1]["text"]
+    press = make_update(callback="rv:3:15")
+    await modes.on_moved_callback(press, make_context(make_services()))
+    assert "/topics" in press.callback_query.answers[-1]
 
 
 async def test_check_button_routes_next_message(make_services):
@@ -100,7 +130,7 @@ async def test_explain_rejects_long_text(make_services):
     update = make_update("/explain це надто довгий текст який вже не є коротким словниковим висловом")
     await modes.cmd_explain(update, make_context(make_services()))
     text = update.effective_message.sent[-1]["text"]
-    assert "до 8 слів" in text and "/tr" in text
+    assert "до 8 слів" in text and "перекладу" in text
 
 
 async def test_my_mistakes_lists_only_confirmed(make_services):
@@ -132,8 +162,8 @@ async def test_my_mistakes_lists_only_confirmed(make_services):
     result = await svc.correction.check(1, "в магазин")
     svc.corrections.set_verdict(result.corrections[0].id, 1, Verdict.ERROR)
     svc.corrections.set_verdict(result.corrections[1].id, 1, Verdict.STYLE)
-    update = make_update("🗂 Мої помилки")
-    await th.on_text(update, make_context(svc))
+    update = make_update("/mistakes")
+    await modes.cmd_mistakes(update, make_context(svc))
     text = update.effective_message.sent[-1]["text"]
     assert "чергування" in text and "крамницю" not in text
 
