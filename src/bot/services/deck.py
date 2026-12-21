@@ -5,7 +5,9 @@ the new cards with their own first day (send days from tomorrow, at most
 NEW_PER_DAY new cards each) and uploads the result.
 A whole handout can give dozens of cards. Only the first TO_CHAT_PER_BATCH
 of each batch go to the class chat; the rest get T ids and no date, drip.py
-skips them, and they are practised in 📚 Теми only. A dated card does not
+skips them, and they are practised in 📚 Теми only. A grammar section (the
+whole rule and its exercises, see services/grammar.py) always gets a T id:
+it is for 📚 Теми and never for the chat, and /repeat does not copy it there. A dated card does not
 depend on its place in the deck, so new cards go out the next day even when
 the old undated queue has already run out.
 Card text from the model is not written to SQLite; only the ids of the
@@ -25,7 +27,9 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from bot.services.lesson_cards import Draft, assign_ids, only_new, render_visible
+from bot.services.grammar import SECTION_TAG
+from bot.services.grammar import is_section as _is_section_text
+from bot.services.lesson_cards import Draft, SectionDraft, assign_ids, only_new, render_visible
 from bot.storage.repositories import DeckBatchRepository
 
 
@@ -54,7 +58,7 @@ REPEATS_PER_DAY = 1
 TO_CHAT_PER_BATCH = 2
 TOPIC_ONLY_PREFIX = "T"  # the same constant lives in drip.py
 EVERY_DAY = frozenset(range(7))
-_KIND_TAGS = frozenset({"#слова", "#правило"})
+_KIND_TAGS = frozenset({"#слова", "#правило", SECTION_TAG})
 
 
 def is_repeat(card) -> bool:
@@ -63,6 +67,11 @@ def is_repeat(card) -> bool:
 
 def is_topic_only(card) -> bool:
     return str(card.id).startswith(TOPIC_ONLY_PREFIX)
+
+
+def is_section(card) -> bool:
+    """A grammar section: never sent to the class chat, whatever its id."""
+    return _is_section_text(card.text)
 
 
 def topic_only_ids(existing: list[str], count: int) -> list[str]:
@@ -175,13 +184,25 @@ def load_cards(document: str):
 
 
 @dataclass(frozen=True)
+class SectionNote:
+    """What the admin hears about one grammar section of a batch."""
+
+    id: str
+    title: str
+    parts: int  # parts of the rule
+    exercises: int
+    dropped: int = 0  # exercises the checks threw out
+
+
+@dataclass(frozen=True)
 class Added:
     ids: tuple[str, ...]  # cards that go to the class chat
     first_day: date | None
     last_day: date | None
     total: int
-    topic_only: tuple[str, ...] = ()  # cards for 📚 Теми only
+    topic_only: tuple[str, ...] = ()  # cards for 📚 Теми only, sections included
     topic: str = ""
+    sections: tuple[SectionNote, ...] = ()
 
 
 class GistDeck:
@@ -260,7 +281,10 @@ class DeckEditor:
                 return None
             day = today or datetime.now(self.tz).date()
             existing = [card.id for card in cards]
-            to_chat, extra = drafts[:TO_CHAT_PER_BATCH], drafts[TO_CHAT_PER_BATCH:]
+            chat = [n for n, draft in enumerate(drafts) if not isinstance(draft, SectionDraft)]
+            chat = chat[:TO_CHAT_PER_BATCH]
+            to_chat = tuple(drafts[n] for n in chat)
+            extra = tuple(draft for n, draft in enumerate(drafts) if n not in chat)
             assigned = assign_ids(existing, to_chat)
             days = plan_days(self.start, day, cards, len(assigned), self.days)
             fresh = [
@@ -276,6 +300,11 @@ class DeckEditor:
             ids = tuple(card.id for card in fresh)
             self.batches.set([*ids, *(card.id for card in quiet)])
             tags = {draft.tag for draft in drafts}
+            sections = tuple(
+                SectionNote(card.id, draft.title, len(draft.parts), len(draft.exercises), draft.dropped)
+                for card, draft in zip(quiet, extra, strict=True)
+                if isinstance(draft, SectionDraft)
+            )
             return Added(
                 ids,
                 days[0] if days else None,
@@ -283,6 +312,7 @@ class DeckEditor:
                 len(updated),
                 topic_only=tuple(card.id for card in quiet),
                 topic=tags.pop() if len(tags) == 1 else "",
+                sections=sections,
             )
 
     async def repeat(
@@ -291,6 +321,8 @@ class DeckEditor:
         """Copy cards into the deck again as repeats, shuffled, one a send day
         from tomorrow. `ids` holds card ids (R14) and/or hashtags (#відмінки):
         a hashtag picks every card that carries it, except earlier repeats.
+        Grammar sections are for 📚 Теми only and are never copied: a hashtag
+        skips them, an id is reported back as not found.
         Returns (what was added, ids or tags not found)."""
         async with self._lock:
             document = await self.store.read()
@@ -303,12 +335,16 @@ class DeckEditor:
                     continue
                 if token.startswith("#"):
                     tag = token.lower()
-                    hits = [c for c in cards if not is_repeat(c) and tag in _hashtags(c.text)]
+                    hits = [
+                        c
+                        for c in cards
+                        if not is_repeat(c) and not is_section(c) and tag in _hashtags(c.text)
+                    ]
                     if not hits:
                         missing.append(token)
                     for card in hits:
                         picked.setdefault(card.id, card)
-                elif token.upper() in by_id:
+                elif token.upper() in by_id and not is_section(by_id[token.upper()]):
                     picked.setdefault(token.upper(), by_id[token.upper()])
                 else:
                     missing.append(token.upper())
@@ -440,7 +476,8 @@ class DeckEditor:
     async def status(self, *, today: date | None = None) -> tuple[int, int, int, date, list[str]]:
         """(day number, deck size, undated cards still waiting, next free day, last ids)."""
         everything = load_cards(await self.store.read())
-        cards = [card for card in everything if not is_topic_only(card)]  # what drip.py sends
+        # What drip.py sends: no topic-only cards, no grammar sections.
+        cards = [card for card in everything if not is_topic_only(card) and not is_section(card)]
         day = today or datetime.now(self.tz).date()
         number = (day - self.start).days
         waiting = sum(

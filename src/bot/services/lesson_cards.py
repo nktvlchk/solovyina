@@ -9,9 +9,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bot.providers.base import ProviderError
+from bot.services import grammar
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 _RUSSIAN_ONLY = set("ыэёъ")
@@ -19,7 +20,7 @@ _TAG_RE = re.compile(r"^[а-яіїєґ0-9'’-]{1,24}$")
 _ID_RE = re.compile(r"^([RV])(\d+)$")
 
 MAX_CARDS = 40  # a full handout page; the rest of a long PDF is dropped, not padded
-_KIND_TAGS = frozenset({"слова", "правило"})
+_KIND_TAGS = frozenset({"слова", "правило", grammar.SECTION_TAG[1:]})
 _CHATTER = frozenset(
     {
         "привіт",
@@ -77,7 +78,29 @@ class VocabDraft:
     items: tuple[tuple[str, str], ...]
 
 
-Draft = RuleDraft | VocabDraft
+@dataclass(frozen=True)
+class SectionDraft:
+    """A grammar section: the whole rule and its exercises (see services/grammar.py).
+
+    It never goes to the class chat. `dropped` counts the model's exercises
+    that did not pass the checks, so the admin hears about them."""
+
+    title: str
+    tag: str
+    case: str
+    parts: tuple[tuple[str, str], ...]
+    exercises: tuple[grammar.Exercise, ...]
+    dropped: int = 0
+
+    @property
+    def section(self) -> grammar.Section:
+        tags = [self.tag] if self.tag else []
+        if self.case and self.case not in tags:
+            tags.append(self.case)
+        return grammar.Section(self.title, self.parts, self.exercises, tuple(tags))
+
+
+Draft = RuleDraft | VocabDraft | SectionDraft
 
 
 def looks_like_lesson(text: str) -> bool:
@@ -98,15 +121,40 @@ def _key(value: str) -> str:
     return " ".join(text.split())
 
 
+def _rule_text(section) -> str:
+    return _key(" ".join(f"{heading} {text}" for heading, text in section.parts))
+
+
 def only_new(existing_texts: list[str], drafts: tuple[Draft, ...]) -> tuple[Draft, ...]:
-    """Drop words and rule titles the deck already has. Do not invent replacements."""
+    """Drop words, rule titles and exercises the deck already has. Do not invent replacements.
+
+    A handout sent again gives a section the deck already holds: its known
+    exercises are dropped, and so is its rule if the same section (title and
+    text) is already there. Only what is new is kept."""
     known_words: set[str] = set()
     known_titles: set[str] = set()
+    known_exercises: set[str] = set()
+    known_rules: set[tuple[str, str]] = set()
     for text in existing_texts:
+        section = grammar.parse_section(text)
+        if section is not None:
+            known_exercises.update(exercise.key for exercise in section.exercises)
+            known_rules.add((_key(section.title), _rule_text(section)))
+            continue
         known_words.update(_key(match.group(1)) for match in _VOCAB_LINE.finditer(text))
         known_titles.update(_key(match.group(1)) for match in _TITLE_LINE.finditer(text))
     kept: list[Draft] = []
     for draft in drafts:
+        if isinstance(draft, SectionDraft):
+            exercises = tuple(item for item in draft.exercises if item.key not in known_exercises)
+            rule = (_key(draft.title), _rule_text(draft))
+            parts = () if rule in known_rules else draft.parts
+            if not exercises and not parts:
+                continue
+            known_exercises.update(item.key for item in exercises)
+            known_rules.add(rule)
+            kept.append(replace(draft, parts=parts, exercises=exercises))
+            continue
         if isinstance(draft, RuleDraft):
             title = _key(draft.title)
             if title in known_titles:
@@ -126,8 +174,70 @@ def _ukrainian(text: str) -> bool:
     return bool(text) and not any(char in _RUSSIAN_ONLY for char in text.lower())
 
 
+_EXERCISE_TYPES = {
+    "form": grammar.FORM,
+    "insert": grammar.INSERT,
+    "error": grammar.ERROR,
+    **{kind: kind for kind in grammar.KINDS},
+}
+
+
+def _section_drafts(card: dict, tag: str) -> list[Draft]:
+    """A grammar section from the model. Every rule part and every exercise is
+    checked on its own: a bad one is dropped (and counted), the rest stays."""
+    title = _short(card.get("title", ""), 80)
+    if not title or not _ukrainian(title):
+        return []
+    case = _short(card.get("case", ""), 20).lower()
+    case = case if case in grammar.CASES else ""
+    parts: list[tuple[str, str]] = []
+    rule = card.get("rule")
+    for part in rule if isinstance(rule, list) else []:
+        if not isinstance(part, dict):
+            continue
+        heading = grammar.one_line(part.get("heading", ""), grammar.MAX_HEADING)
+        text = grammar.text_block(part.get("text", ""))
+        if text and _ukrainian(f"{heading} {text}"):
+            # A long part becomes several with the same heading: nothing is cut.
+            parts += [(heading, piece) for piece in grammar.split_text(text, grammar.MAX_PART)]
+    exercises: list[grammar.Exercise] = []
+    seen: set[str] = set()
+    dropped = 0
+    raw = card.get("exercises")
+    for item in raw if isinstance(raw, list) else []:
+        exercise = None
+        if isinstance(item, dict):
+            exercise = grammar.make_exercise(
+                _EXERCISE_TYPES.get(str(item.get("type", "")).strip().lower(), ""),
+                item.get("sentence", ""),
+                item.get("base", ""),
+                item.get("answers") if isinstance(item.get("answers"), list) else [],
+                item.get("wrong") if isinstance(item.get("wrong"), list) else [],
+                item.get("why", ""),
+                need_why=True,
+            )
+        if exercise is None or exercise.key in seen:
+            dropped += exercise is None
+            continue
+        seen.add(exercise.key)
+        exercises.append(exercise)
+    if not parts and not exercises:
+        return []
+    dropped += max(0, len(exercises) - grammar.MAX_EXERCISES)
+    return [
+        SectionDraft(
+            title,
+            tag,
+            case,
+            tuple(parts[: grammar.MAX_PARTS]),
+            tuple(exercises[: grammar.MAX_EXERCISES]),
+            dropped,
+        )
+    ]
+
+
 def _short(value: object, limit: int) -> str:
-    return " ".join(str(value).split())[:limit]
+    return grammar.one_line(value, limit)
 
 
 def _tag(value: object) -> str:
@@ -194,6 +304,8 @@ def _card_drafts(card: dict, topic: str = "") -> list[Draft]:
     tag = topic or _tag(card.get("tag", ""))
     if not title:
         return []
+    if kind == "section":
+        return _section_drafts(card, tag)
     if kind == "rule":
         body = _short(card.get("body", ""), 500)
         if not body:
@@ -243,7 +355,8 @@ def parse_lesson(raw: str, topic: str = "") -> tuple[Draft, ...]:
         if not isinstance(card, dict):
             continue
         for draft in _card_drafts(card, topic):
-            if _ukrainian(render_visible(draft)):
+            # A section is checked piece by piece in _section_drafts.
+            if isinstance(draft, SectionDraft) or _ukrainian(render_visible(draft)):
                 drafts.append(draft)
     if not drafts:
         raise LessonRejected("no usable card")
@@ -252,6 +365,8 @@ def parse_lesson(raw: str, topic: str = "") -> tuple[Draft, ...]:
 
 def render_visible(draft: Draft) -> str:
     """The chat text. The card id is not included; the deck file stores it separately."""
+    if isinstance(draft, SectionDraft):
+        return grammar.render_section(draft.section)
     if isinstance(draft, RuleDraft):
         lines = [f"🧠 {draft.title}", "", draft.body]
         if draft.wrong:
@@ -279,6 +394,8 @@ def assign_ids(existing: list[str], drafts: tuple[Draft, ...]) -> list[tuple[str
     vocab_n = _max_number(existing, "V")
     assigned: list[tuple[str, str]] = []
     for draft in drafts:
+        if isinstance(draft, SectionDraft):
+            raise ValueError("a grammar section gets a T id, never R or V")
         if isinstance(draft, RuleDraft):
             rule_n += 1
             card_id = f"R{rule_n:02d}"

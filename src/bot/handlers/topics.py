@@ -3,8 +3,9 @@
 Three kinds of material in one menu:
   * «Мої слова» and «Мої помилки»: the user's own cards, open to everyone;
   * «Слова»: the vocabulary of the class deck, by topic;
-  * «Граматика»: the rules of the class deck, by topic, the cases one level
-    deeper. A topic page offers practice and the rules themselves to read.
+  * «Граматика»: the rules and grammar sections of the class deck, by topic,
+    the cases one level deeper. A topic page offers practice and the rules
+    themselves to read: a section's rule in parts, about a phone screen each.
 
 The class deck holds the teacher's material, so its sections are shown to
 admins, teachers and members of the class chat (DRIP_CHAT_ID) only. Membership
@@ -30,6 +31,7 @@ from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
 from bot.handlers.util import command_text, has_real_user, is_private, reply_html, services, track, user_id
+from bot.services import grammar
 from bot.services.deck import DeckError, load_cards
 from bot.services.habits import format_week, is_returning, local_today, week_status
 from bot.services.topics import (
@@ -47,6 +49,7 @@ from bot.services.topics import (
     Scope,
     bar,
     find_scope,
+    has_topic,
     make_poll,
     make_question,
     personal_items,
@@ -64,6 +67,8 @@ LAST = "topic_last"
 MAX_TOPICS = 40  # buttons in one list
 TWO_COLUMNS_FROM = 9
 RULES_PER_PAGE = 4
+PAGE_SIZE = 1200  # a grammar section's rule: about one phone screen a page
+PAGE_PIECE = 3000  # a longer part is split; Telegram allows 4096 with the header and tags
 MEMBER_TTL = 6 * 3600
 NOT_MEMBER_TTL = 10 * 60
 HISTORY_DAYS = 400  # enough practice days for the week streak
@@ -317,10 +322,68 @@ async def open_scope(update: Update, context: ContextTypes.DEFAULT_TYPE, scope: 
     if inner:
         lines += ["", "Оберіть тему або тренуйте все разом."]
     elif scope.section == GRAMMAR and rules:
-        lines += ["", *(f"• {esc_line(rule.title)}" for rule in rules[:8])]
+        lines += ["", *(f"• {esc_line(rule.title)}{_count(rule)}" for rule in rules[:8])]
         if len(rules) > 8:
             lines.append(f"…і ще {len(rules) - 8}")
+        if any(rule.parts for rule in rules) and not any(item.key in stats for item in pool):
+            lines += ["", "Почніть з «📖 Правила», потім «▶️ Тренувати»."]
     await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=True)
+
+
+def _exercises_word(count: int) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        return "вправа"
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return "вправи"
+    return "вправ"
+
+
+def _count(rule: RuleItem) -> str:
+    return f" · {rule.exercises} {_exercises_word(rule.exercises)}" if rule.exercises else ""
+
+
+def section_pages(rule: RuleItem) -> list[str]:
+    """A grammar section's rule as pages of HTML: its parts in order, as many
+    as fit about one phone screen; a long part goes on several pages."""
+    blocks = []
+    for heading, text in rule.parts:
+        for number, piece in enumerate(grammar.split_text(text, PAGE_PIECE)):
+            head = f"🔹 <b>{esc_line(heading)}</b>" if heading else ""
+            if head and number:
+                head += " (далі)"
+            blocks.append("\n".join(line for line in (head, esc(piece)) if line))
+    pages: list[str] = []
+    current = ""
+    for block in blocks:
+        if current and len(current) + 2 + len(block) > PAGE_SIZE:
+            pages.append(current)
+            current = block
+        else:
+            current = f"{current}\n\n{block}" if current else block
+    if current:
+        pages.append(current)
+    title = f"📘 <b>{esc_line(rule.title)}</b>"
+    return [f"{title}\n\n{page}" for page in pages]
+
+
+def rule_pages(rules: list[RuleItem]) -> list[str]:
+    """Pages to read: a section's rule in parts; other rules a few to a page."""
+    pages: list[str] = []
+    group: list[RuleItem] = []
+
+    def flush() -> None:
+        for start in range(0, len(group), RULES_PER_PAGE):
+            pages.append("\n\n".join(format_rule(rule) for rule in group[start : start + RULES_PER_PAGE]))
+        group.clear()
+
+    for rule in rules:
+        if rule.parts:
+            flush()
+            pages += section_pages(rule)
+        else:
+            group.append(rule)
+    flush()
+    return pages
 
 
 def format_rule(rule: RuleItem) -> str:
@@ -335,14 +398,14 @@ def format_rule(rule: RuleItem) -> str:
 async def read_rules(
     update: Update, context: ContextTypes.DEFAULT_TYPE, scope: Scope, found: Shelf, page: int
 ) -> None:
-    """📖 The rules of a topic (or the user's mistakes), a few per page."""
-    rules = [rule for rule in found.rules if scope.has(rule)]
-    if not rules:
+    """📖 The rules of a topic (or the user's mistakes): a grammar section's
+    rule part by part, other rules a few per page."""
+    pages = rule_pages([rule for rule in found.rules if scope.has(rule)])
+    if not pages:
         await _show(update, _GONE, edit=True)
         return
-    last = (len(rules) - 1) // RULES_PER_PAGE
+    last = len(pages) - 1
     page = min(max(page, 0), last)
-    shown = rules[page * RULES_PER_PAGE : (page + 1) * RULES_PER_PAGE]
     head = f"📖 <b>{esc_line(_name(scope))}</b>" + (f" · {page + 1}/{last + 1}" if last else "")
     rows = []
     turn = []
@@ -356,12 +419,7 @@ async def read_rules(
         rows.append([_button("🎯 Тренувати", f"tq:p:{scope.id}")])
     rows.append([_button("⬅️ Назад", f"tq:o:{scope.id}")])
     track(update, context, "topics", detail="rules")
-    await _show(
-        update,
-        "\n\n".join([head, *(format_rule(rule) for rule in shown)]),
-        markup=InlineKeyboardMarkup(rows),
-        edit=True,
-    )
+    await _show(update, f"{head}\n\n{pages[page]}", markup=InlineKeyboardMarkup(rows), edit=True)
 
 
 # ------------------------------------------------------------------ session
@@ -465,7 +523,7 @@ async def _answer(
         return
     session["open"] = False  # claimed before any await: a double tap cannot count twice
     question = session["questions"][index]
-    ok = option == question.correct
+    ok = question.right(option)  # two right forms (учневі, учню): either counts
     svc = services(context)
     uid = user_id(update)
     svc.quiz_progress.record(uid, question.key, ok)
@@ -513,7 +571,9 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
             "🎉 <b>Тему пройдено!</b>",
             "",
             f"Вірно: {session['right']} з {total}.{whole}",
-            "Наступне коло почнеться зі слів, де були помилки.",
+            "Наступне коло почнеться з "
+            + ("вправ" if scope.section == GRAMMAR else "слів")
+            + ", де були помилки.",
         ]
     else:
         lines = ["✅ <b>Готово</b>", "", f"Вірно: {session['right']} з {total}."]
@@ -628,7 +688,7 @@ async def cmd_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await message.reply_text(_DECK_FAILED)
         return
     tag = command_text(update).split()[0].lstrip("#").lower() if command_text(update) else None
-    if tag and not any(item.topic == tag for item in items):
+    if tag and not any(has_topic(item, tag) for item in items):
         await message.reply_text(f"Теми #{tag} у колоді немає.")
         return
     poll = make_poll(items, make_rng(), tag)

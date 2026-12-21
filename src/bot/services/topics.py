@@ -15,7 +15,10 @@ What a card gives:
   * a vocabulary card ("1. лі́кар — людина, яка лікує.") gives one item per
     numbered line;
   * a rule card gives one item when it has a "❌ … / ✅ …" pair;
-  * the topic is the card's first hashtag other than #слова / #правило.
+  * a grammar section (#розділ, see services/grammar.py) gives its rule to
+    read, in parts, and one item per exercise. An exercise may have several
+    right answers (учневі and учню): each of them counts;
+  * the topic is the card's first hashtag other than #слова / #правило / #розділ.
 Repeats of old cards (ids P01, P02, …) are copies and are skipped.
 
 A session starts with something the user already got right (or the easiest
@@ -33,6 +36,7 @@ import time
 from dataclasses import dataclass
 
 from bot.language import Lang, detect_language
+from bot.services import grammar
 from bot.services.card_repair import without_stray_code
 from bot.services.review import ASK_SAY
 from bot.storage.repositories import Card, ItemStats
@@ -41,11 +45,11 @@ SESSION_SIZE = 8
 SHORT_SESSION = 5  # first time, or back after a long pause
 MASTERED_STREAK = 2  # right answers in a row
 NO_TOPIC = "інше"
-KIND_TAGS = frozenset({"#слова", "#правило"})
+KIND_TAGS = frozenset({"#слова", "#правило", grammar.SECTION_TAG})
 MY_WORDS = "Мої слова"  # with a space: a hashtag can never be the same
 MY_MISTAKES = "Мої помилки"
 CASES_TOPIC = "відмінки"
-CASES = ("називний", "родовий", "давальний", "знахідний", "орудний", "місцевий", "кличний")
+CASES = grammar.CASES
 LETTERS = ("А", "Б", "В", "Г")
 POLL_OPTION_LIMIT = 100
 POLL_QUESTION_LIMIT = 300
@@ -169,6 +173,9 @@ class RuleItem:
     tags: tuple[str, ...] = ()
     own: bool = False
     card_id: int = 0
+    # A grammar section: its rule in parts, (heading, text), and how many exercises it has.
+    parts: tuple[tuple[str, str], ...] = ()
+    exercises: int = 0
 
     @property
     def section(self) -> str:
@@ -179,7 +186,27 @@ class RuleItem:
         return () if self.own else grammar_path(self)
 
 
-Item = VocabItem | RuleItem
+@dataclass(frozen=True)
+class ExerciseItem:
+    """One exercise of a grammar section of the class deck."""
+
+    key: str
+    topic: str
+    title: str  # the section's title
+    exercise: grammar.Exercise
+    tags: tuple[str, ...] = ()
+    own = False  # never the user's own
+
+    @property
+    def section(self) -> str:
+        return GRAMMAR
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return grammar_path(self)
+
+
+Item = VocabItem | RuleItem | ExerciseItem
 
 # Sections of the menu.
 WORDS, GRAMMAR, OWN_WORDS, OWN_MISTAKES, ALL = "w", "g", "mw", "mm", "all"
@@ -212,7 +239,7 @@ class Scope:
         return round_key("/".join((self.section, *self.path)))
 
 
-def grammar_path(item: RuleItem) -> tuple[str, ...]:
+def grammar_path(item: RuleItem | ExerciseItem) -> tuple[str, ...]:
     """(topic,) or, for a rule about one case, ("відмінки", "давальний").
 
     The case comes from a hashtag, or from the title of a rule that is about
@@ -299,7 +326,29 @@ def extract_rules(cards) -> list[RuleItem]:
 
 def extract_items(cards) -> list[Item]:
     """Quiz items from drip.Card objects, newest card last, one item per key."""
-    return [item for item in _extract(cards) if isinstance(item, VocabItem) or item.right]
+    return [item for item in _extract(cards) if not isinstance(item, RuleItem) or item.right]
+
+
+def _section_items(card, section: grammar.Section) -> list[Item]:
+    """The section's rule (to read, if it has one) and one item per exercise."""
+    topic = section.tags[0] if section.tags else NO_TOPIC
+    rule = RuleItem(
+        _key("s", str(card.id)),
+        topic,
+        section.title,
+        "",
+        "",
+        "",
+        section.tags,
+        parts=section.parts,
+        exercises=len(section.exercises),
+    )
+    found: list[Item] = [rule] if section.parts else []
+    path = "/".join(grammar_path(rule))
+    for exercise in section.exercises:
+        key = _key("x", path, exercise.key)
+        found.append(ExerciseItem(key, topic, section.title, exercise, section.tags))
+    return found
 
 
 def _extract(cards) -> list[Item]:
@@ -309,6 +358,12 @@ def _extract(cards) -> list[Item]:
             continue
         text = card.text
         if text.startswith(_REPEAT_MARK):
+            continue
+        if grammar.is_section(text):
+            section = grammar.parse_section(text)
+            for item in _section_items(card, section) if section is not None else []:
+                found.pop(item.key, None)  # the newest card wins, and moves to the end
+                found[item.key] = item
             continue
         topic = _topic(text)
         words = [m for m in (_VOCAB.match(line) for line in text.splitlines()) if m]
@@ -532,6 +587,10 @@ class Question:
     answer: str  # HTML: the right answer
     explanation: str  # HTML, may be empty
     card_id: int = 0  # the user's own card, if the question is about one
+    also: tuple[int, ...] = ()  # other options that are right too (учневі and учню)
+
+    def right(self, option: int) -> bool:
+        return option == self.correct or option in self.also
 
 
 def _distractors(pool: list[str], exclude: str, count: int, rng: random.Random) -> list[str]:
@@ -597,8 +656,107 @@ def _listed(options: list[str]) -> str:
     return "\n".join(f"{LETTERS[i]}) {_esc(text)}" for i, text in enumerate(options))
 
 
+def _with_answers(exercise: grammar.Exercise) -> str:
+    """HTML: the sentence with the right answer in bold, the other right forms in brackets."""
+    words = [f"<b>{_esc(answer)}</b>" for answer in exercise.answers]
+    shown = words[0] + (f" (або {' або '.join(words[1:])})" if len(words) > 1 else "")
+    if not exercise.sentence:
+        return shown
+    before, after = (_esc(piece) for piece in exercise.sentence.split(grammar.GAP, 1))
+    return f"{before}{shown}{after}"
+
+
+def _gap_line(exercise: grammar.Exercise) -> str:
+    """HTML: the sentence with its gap, and the word to put there."""
+    base = f"(<b>{_esc(exercise.base)}</b>)" if exercise.base else ""
+    if not exercise.sentence:
+        return f"<b>{_esc(exercise.base)}</b> → ___"
+    return f"{_esc(exercise.sentence)} {base}".rstrip()
+
+
+def _error_options(exercise: grammar.Exercise, rng: random.Random) -> tuple[list[str], int] | None:
+    """Words of the sentence with the mistake, in their order, and which one is wrong."""
+    before, after = exercise.sentence.split(grammar.GAP, 1)
+    taken = {grammar.fold(form) for form in (*exercise.answers, *exercise.wrong)}
+
+    def words(text: str) -> list[str]:
+        found = []
+        for word in _WORD.findall(text):
+            word = word.strip("'’ʼ-")
+            if len(word.replace("\u0301", "")) >= 3 and grammar.fold(word) not in taken:
+                taken.add(grammar.fold(word))
+                found.append(word)
+        return found
+
+    left, right = words(before), words(after)
+    others = left + right
+    if not others:
+        return None
+    chosen = sorted(rng.sample(range(len(others)), min(3, len(others))))
+    first = [others[n] for n in chosen if n < len(left)]
+    last = [others[n] for n in chosen if n >= len(left)]
+    return [*first, exercise.wrong[0], *last], len(first)
+
+
+def _exercise_question(item: ExerciseItem, rng: random.Random) -> Question:
+    exercise = item.exercise
+    why = _esc(exercise.why)
+    if exercise.kind == grammar.ERROR:
+        found = _error_options(exercise, rng)
+        if found is not None:
+            options, correct = found
+            fixed = " або ".join(f"<b>{_esc(answer)}</b>" for answer in exercise.answers)
+            prompt = (
+                "✏️ <b>Знайдіть помилку.</b> Яке слово вжито неправильно?\n\n"
+                f"<i>{_esc(exercise.filled(exercise.wrong[0]))}</i>"
+            )
+            buttons = tuple(options)
+            if max(len(text) for text in options) > BUTTON_LIMIT:
+                prompt += f"\n\n{_listed(options)}"
+                buttons = LETTERS[: len(options)]
+            return Question(
+                item.key,
+                prompt,
+                tuple(options),
+                buttons,
+                correct,
+                f"<s>{_esc(exercise.wrong[0])}</s> → {fixed}\n{_with_answers(exercise)}",
+                why,
+            )
+    room = 4 - len(exercise.answers)
+    wrong = list(exercise.wrong)
+    rng.shuffle(wrong)
+    options = [*exercise.answers, *wrong[:room]]
+    rng.shuffle(options)
+    if exercise.kind == grammar.FORM and not exercise.sentence:
+        # No sentence to show which form is wanted: the section's title says it.
+        ask = f"✏️ <b>Оберіть форму</b> · {_esc(item.title)}:"
+    elif exercise.kind == grammar.FORM:
+        ask = "✏️ <b>Оберіть форму:</b>"
+    else:
+        ask = "✏️ <b>Вставте слово:</b>"
+    prompt = f"{ask}\n\n{_gap_line(exercise)}"
+    buttons = tuple(options)
+    if max(len(text) for text in options) > BUTTON_LIMIT:
+        prompt += f"\n\n{_listed(options)}"
+        buttons = LETTERS[: len(options)]
+    right = [options.index(answer) for answer in exercise.answers]
+    return Question(
+        item.key,
+        prompt,
+        tuple(options),
+        buttons,
+        right[0],
+        _with_answers(exercise),  # every right form, so none of them looks like a mistake
+        why,
+        also=tuple(right[1:]),
+    )
+
+
 def make_question(item: Item, items: list[Item], rng: random.Random) -> Question | None:
     """A 2–4 option question about `item`; None if no fair wrong option exists."""
+    if isinstance(item, ExerciseItem):
+        return _exercise_question(item, rng)
     if isinstance(item, RuleItem):
         options = [item.wrong, item.right]
         rng.shuffle(options)
@@ -673,11 +831,45 @@ class Poll:
     explanation: str
 
 
+def has_topic(item: Item, topic: str) -> bool:
+    """`/quiz #давальний`: the item's topic, or any hashtag of its card."""
+    return topic == item.topic or topic in getattr(item, "tags", ())
+
+
+def _exercise_poll(item: ExerciseItem, rng: random.Random) -> Poll | None:
+    """A poll has exactly one right option: the first answer; the other right
+    forms are left out, never offered as wrong."""
+    exercise = item.exercise
+    if exercise.kind == grammar.ERROR:
+        return None
+    options = [exercise.answers[0], *exercise.wrong]
+    if max(len(option) for option in options) > POLL_OPTION_LIMIT:
+        return None
+    rng.shuffle(options)
+    if exercise.sentence:
+        base = f" ({exercise.base})" if exercise.base else ""
+        question = f"✏️ {exercise.sentence}{base}"
+    else:
+        question = f"✏️ {item.title}: {exercise.base} → ?"
+    if len(question) > POLL_QUESTION_LIMIT:
+        return None
+    others = exercise.answers[1:]
+    note = f"Також правильно: {', '.join(others)}. " if others else ""
+    explanation = _clip(f"{note}{exercise.why}".strip(), POLL_EXPLANATION_LIMIT)
+    return Poll(question, tuple(options), options.index(exercise.answers[0]), explanation)
+
+
 def make_poll(items: list[Item], rng: random.Random, topic: str | None = None) -> Poll | None:
-    """One quiz poll for the class chat: a word by its meaning, or a short rule pair."""
-    chosen = [item for item in items if topic is None or item.topic == topic]
+    """One quiz poll for the class chat: a word by its meaning, a short rule
+    pair, or a grammar exercise (not a «find the mistake» one)."""
+    chosen = [item for item in items if topic is None or has_topic(item, topic)]
     rng.shuffle(chosen)
     for item in chosen:
+        if isinstance(item, ExerciseItem):
+            poll = _exercise_poll(item, rng)
+            if poll is not None:
+                return poll
+            continue
         if isinstance(item, RuleItem):
             if max(len(item.wrong), len(item.right)) > POLL_OPTION_LIMIT:
                 continue

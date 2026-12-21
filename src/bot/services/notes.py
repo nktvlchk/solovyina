@@ -13,6 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from bot.services.grammar import is_section
 from bot.services.lesson_cards import _FENCE_RE, _ukrainian
 from bot.services.topics import gives_away
 
@@ -32,8 +33,8 @@ def find_weak(cards) -> list[Weak]:
     """Vocabulary lines whose explanation contains the word or its root."""
     found = []
     for card in cards:
-        if str(card.id).startswith("P"):
-            continue  # repeats are copies; their originals get fixed
+        if str(card.id).startswith("P") or is_section(card.text):
+            continue  # repeats are copies; their originals get fixed. Sections have no glosses.
         for line in card.text.splitlines():
             match = _LINE.match(line)
             if match and gives_away(match.group(2), match.group(4)):

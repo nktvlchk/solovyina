@@ -16,7 +16,7 @@ def config(**env):
 
 def test_markdown_deck_parsing():
     cards = drip.parse_deck(EXAMPLE.read_text(encoding="utf-8"))
-    assert [c.id for c in cards] == ["R01", "V01", "V02"]
+    assert [c.id for c in cards] == ["R01", "V01", "V02", "T001"]
     assert cards[0].text.startswith("🧠 R01 · Кличний")
     assert "<!--" not in cards[1].text
 
@@ -55,7 +55,7 @@ def test_url_deck_and_fallback_to_last_good_copy():
     source = drip.DeckSource(config(DRIP_DECK_URL="https://example.invalid/deck.md"), fetch=fetch)
     first = source.load()
     second = source.load()  # download fails, previous copy is reused
-    assert first == second and len(first) == 3
+    assert first == second and len(first) == 4
 
 
 def test_schedule_and_repeats():
