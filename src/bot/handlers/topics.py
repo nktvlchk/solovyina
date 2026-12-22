@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 
 SESSION = "topic_quiz"
 LAST = "topic_last"
-MAX_TOPICS = 40  # buttons in one list
+MAX_TOPICS = 90  # buttons in one list: Telegram allows 100, and a few are for actions
 TWO_COLUMNS_FROM = 9
 RULES_PER_PAGE = 4
 PAGE_SIZE = 1200  # a grammar section's rule: about one phone screen a page

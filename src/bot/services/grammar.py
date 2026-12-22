@@ -254,10 +254,15 @@ def _hashtags(line: str) -> list[str] | None:
 
 def is_section(text: str) -> bool:
     """A card is a section when its tag line (the last one) has #розділ."""
+    return SECTION_TAG in last_tags(text)
+
+
+def last_tags(text: str) -> list[str]:
+    """The hashtags of the last line, if it holds nothing else."""
     for line in reversed(text.strip().splitlines()):
         if line.strip():
-            return SECTION_TAG in (_hashtags(line.strip()) or [])
-    return False
+            return _hashtags(line.strip()) or []
+    return []
 
 
 def _exercise_lines(kind: str, lines: list[str]) -> Exercise | None:

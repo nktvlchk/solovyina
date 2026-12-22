@@ -30,7 +30,14 @@ import httpx
 from bot.services import grammar
 from bot.services.grammar import SECTION_TAG
 from bot.services.grammar import is_section as _is_section_text
-from bot.services.lesson_cards import Draft, SectionDraft, assign_ids, only_new, render_visible
+from bot.services.lesson_cards import (
+    Draft,
+    SectionDraft,
+    assign_ids,
+    only_new,
+    parse_word_list,
+    render_visible,
+)
 from bot.storage.repositories import DeckBatchRepository
 
 
@@ -315,6 +322,33 @@ class DeckEditor:
                 topic=tags.pop() if len(tags) == 1 else "",
                 sections=sections,
             )
+
+    async def put_words(self, text: str) -> tuple[dict[str, int], int]:
+        """Write ready lists of words (one or several, separated by lines of
+        dashes) into the deck for 📚 Теми only: T ids, never the class chat.
+
+        A word the deck already has, in any topic, is left as it is. Returns
+        (how many new words in each topic, how many were already there)."""
+        lists = [parse_word_list(chunk) for chunk in grammar.split_sections(text)]
+        if not lists or None in lists:
+            raise ValueError("not a list of words")
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            fresh = only_new([card.text for card in cards], tuple(lists))
+            added: dict[str, int] = {}
+            for draft in fresh:
+                added[draft.tag] = added.get(draft.tag, 0) + len(draft.items)
+            known = sum(len(draft.items) for draft in lists) - sum(added.values())
+            if fresh:
+                ids = topic_only_ids([card.id for card in cards], len(fresh))
+                new = [
+                    _drip().Card(card_id, render_visible(draft))
+                    for card_id, draft in zip(ids, fresh, strict=True)
+                ]
+                await self.store.write(replace_cards(document, cards + new))
+                self.batches.set(ids)
+            return added, known
 
     async def put_sections(self, text: str) -> list[tuple[SectionNote, bool]]:
         """Write ready grammar sections into the deck as they are, without the model.
