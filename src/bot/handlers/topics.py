@@ -373,8 +373,15 @@ def rule_pages(rules: list[RuleItem]) -> list[str]:
     group: list[RuleItem] = []
 
     def flush() -> None:
-        for start in range(0, len(group), RULES_PER_PAGE):
-            pages.append("\n\n".join(format_rule(rule) for rule in group[start : start + RULES_PER_PAGE]))
+        current: list[str] = []
+        for text in (piece for rule in group for piece in _rule_pieces(rule)):
+            size = sum(len(other) + 2 for other in current) + len(text)
+            if current and (len(current) == RULES_PER_PAGE or size > PAGE_SIZE):
+                pages.append("\n\n".join(current))
+                current = []
+            current.append(text)
+        if current:
+            pages.append("\n\n".join(current))
         group.clear()
 
     for rule in rules:
@@ -387,8 +394,18 @@ def rule_pages(rules: list[RuleItem]) -> list[str]:
     return pages
 
 
+def _rule_pieces(rule: RuleItem) -> list[str]:
+    """One card, or several pieces of a card too long for one message."""
+    if len(rule.full) <= PAGE_PIECE:
+        return [format_rule(rule)]
+    title = f"<b>{esc_line(rule.title)}</b>"
+    return [f"{title}\n{esc(piece)}" for piece in grammar.split_text(rule.full, PAGE_PIECE)]
+
+
 def format_rule(rule: RuleItem) -> str:
     lines = [f"<b>{esc_line(rule.title)}</b>"]
+    if rule.full:
+        return "\n".join([*lines, esc(rule.full)])
     if rule.body:
         lines.append(esc(rule.body))
     if rule.right:
