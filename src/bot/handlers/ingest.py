@@ -43,7 +43,10 @@ _MAX_PDF_BYTES = 20_000_000  # Telegram lets a bot download up to 20 MB
 _TELL = {
     "disabled": "🔒 Збір карток вимкнено. Потрібні ключ моделі і доступ до деки.",
     "budget": "⏳ Денний ліміт вичерпано. Деку не змінював.",
-    "parse": "😔 Не вдалося зібрати надійні картки. Деку не змінював.",
+    "parse": (
+        "😔 Не вдалося зібрати надійні картки. Деку не змінював. "
+        "Якщо роздатка велика, надішліть її частинами, по кілька сторінок."
+    ),
     "provider": "😔 Сервіс зараз недоступний. Деку не змінював.",
     "deck": "😔 Деку зараз не вдалося оновити. Спробуйте ще раз.",
     "nothing": "Тут немає окремого слова чи правила. Деку не змінював.",
@@ -79,6 +82,28 @@ def _ready(count: int, ids: tuple[str, ...], first, last) -> str:
     )
 
 
+def _plural(count: int, one: str, few: str, many: str) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        return one
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return few
+    return many
+
+
+def _section_line(note) -> str:
+    """📘 One grammar section of the batch: how much rule and how many exercises."""
+    pieces = []
+    if note.parts:
+        pieces.append(f"правило з {note.parts} {_plural(note.parts, 'частини', 'частин', 'частин')}")
+    exercises = note.exercises
+    pieces.append(f"{exercises} {_plural(exercises, 'вправа', 'вправи', 'вправ')}")
+    line = f"📘 {note.id} «{note.title}»: {', '.join(pieces)}."
+    if note.dropped:
+        dropped = _plural(note.dropped, "вправу", "вправи", "вправ")
+        line += f" Пропустив {note.dropped} {dropped} з неповними чи суперечливими даними."
+    return line
+
+
 def _added(added) -> str:
     """The admin's note after a lesson batch: topic, what goes to the chat, what stays in 📚 Теми."""
     total = len(added.ids) + len(added.topic_only)
@@ -90,8 +115,12 @@ def _added(added) -> str:
         lines.append(
             f"У чат класу як нові: {', '.join(added.ids)} ({_when(added.first_day, added.last_day)})."
         )
-    if added.topic_only:
-        count = len(added.topic_only)
+    sections = getattr(added, "sections", ())
+    lines += [_section_line(note) for note in sections]
+    count = len(added.topic_only) - len(sections)
+    if sections:
+        lines.append("Розділи граматики — лише в «📚 Теми › Граматика», у чат не йдуть.")
+    if count > 0:
         lines.append(f"Ще {count} — лише в «📚 Теми», у чат не підуть.")
     lines.append("Інша тема: /retag … #тема · Скасувати партію: /deck_undo")
     return "\n".join(lines)

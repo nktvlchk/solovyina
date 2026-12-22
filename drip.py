@@ -17,7 +17,8 @@ days. A card's first day is either:
     counted in that queue, so adding them never shifts the others.
 Cards whose id starts with T are for practice in the bot (📚 Теми) only:
 the bot adds them from long handouts, and this worker never sends them nor
-counts them in the queue.
+counts them in the queue. The same goes for a grammar section (a card whose
+tag line has #розділ: a whole rule with its exercises), whatever its id.
 Everything due since the previous send day goes out together in a single
 message, so days without a send are caught up, never lost, and the chat
 gets one notification per send day. New cards always go in; reviews fill
@@ -86,6 +87,8 @@ API = "https://api.telegram.org/bot{token}/{method}"
 REPEAT_OFFSETS = [0, 4, 10, 21, 45]
 # Ids of cards that live only in the bot's topic practice (see the docstring).
 TOPIC_ONLY_PREFIX = "T"
+# The tag of a grammar section, also for the bot's topic practice only.
+SECTION_TAG = "#розділ"
 # A day's message holds every new card plus reviews up to this many cards in
 # total. Reviews are ranked by PRIORITY, so the 4-day one is skipped first —
 # it is the cheapest to lose.
@@ -346,6 +349,15 @@ def first_days(cards: list[Card], start: date | None) -> list[int]:
     return days
 
 
+def topic_only(card: Card) -> bool:
+    """For 📚 Теми in the bot only: a T id, or a grammar section."""
+    if card.id.startswith(TOPIC_ONLY_PREFIX):
+        return True
+    lines = [line.split() for line in card.text.strip().splitlines() if line.strip()]
+    tags = lines[-1] if lines else []
+    return all(word.startswith("#") for word in tags) and SECTION_TAG in [w.lower() for w in tags]
+
+
 def due_window(
     cards: list[Card], first: int, last: int, start: date | None = None, *, old_cards: bool = True
 ) -> list[tuple[Card, int]]:
@@ -355,7 +367,7 @@ def due_window(
     A window longer than one day catches up the days without a send. Every
     new card is included; reviews fill the rest up to MAX_PER_MESSAGE.
     """
-    cards = [card for card in cards if not card.id.startswith(TOPIC_ONLY_PREFIX)]
+    cards = [card for card in cards if not topic_only(card)]
     new, reviews = [], []
     for card, intro in zip(cards, first_days(cards, start), strict=True):
         if card.first_day is None and not old_cards:
@@ -465,7 +477,7 @@ def main() -> None:
         "deck: %s cards (%s topic-only) from %s | start %s | days %s | old cards %s"
         " | window %02d:%02d-%02d:%02d | tz %s",
         len(cards),
-        sum(1 for card in cards if card.id.startswith(TOPIC_ONLY_PREFIX)),
+        sum(1 for card in cards if topic_only(card)),
         "URL" if config.deck_url else config.deck_path.name,
         config.start,
         days,

@@ -162,6 +162,21 @@ handout does not flood the chat. `/retag V133 V134 #свідомість #мед
 (admin, private) moves cards — by id, or every card with a hashtag — into the
 topic named last.
 
+A grammar handout (a case, a verb group…) becomes one **section** card, tagged
+`#розділ`: the rule in full, split into parts with short headings, and every
+exercise that has a clear answer (choose the form, put the word into a
+sentence, find the mistake), each with all of its right forms, one to three
+wrong ones and a short «why». The code checks every exercise on its own: one
+without a gap, without a wrong form, or with a "wrong" form that is in fact
+right (`учню` next to `учневі`) is skipped, and the admin's note says how many
+were skipped; the rest of the section stays. A long part of a rule is split,
+never cut. A section always gets a `T` id, `drip.py` skips any card tagged
+`#розділ` whatever its id, and `/repeat` does not copy it into the chat. A
+handout sent again adds only the exercises the deck does not have yet. The
+format is plain Markdown (see `docs/deck.example.md`), so a section can also be
+written or fixed by hand in the gist; an exercise that does not parse is not
+shown, and the rest of the deck is unaffected.
+
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
 `claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,
 tables and scans need it, and there are only a few handouts a week. A grammar

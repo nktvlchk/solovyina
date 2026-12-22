@@ -193,11 +193,11 @@ async def test_homework_goes_out_tomorrow_even_when_the_old_queue_has_run_out(ma
 def test_example_deck_roundtrip_keeps_ids_and_header():
     original = Path("docs/deck.example.md").read_text(encoding="utf-8")
     cards = load_cards(original)
-    assert [card.id for card in cards] == ["R01", "V01", "V02"]
+    assert [card.id for card in cards] == ["R01", "V01", "V02", "T001"]
     rewritten = replace_cards(original, cards)
     assert rewritten.startswith("# Example deck")
     again = load_cards(rewritten)
-    assert [card.id for card in again] == ["R01", "V01", "V02"]
+    assert [card.id for card in again] == ["R01", "V01", "V02", "T001"]
     assert "Кличний" in again[0].text and "🧠 R01" in again[0].text
     assert again[2].first_day == date(2026, 12, 17) and "<!-- V02 2026-12-17 -->" in rewritten
 
