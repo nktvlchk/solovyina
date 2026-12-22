@@ -67,6 +67,16 @@ _CASE_STEMS = {name[:-2]: name for name in CASES}  # давальн(ий), да�
 # Everyday pairs that fill the wrong options while a personal list is short.
 _FILLERS = (
     ("тиждень", "неделя"),
+    ("чекати", "ждать"),
+    ("шукати", "искать"),
+    ("запитувати", "спрашивать"),
+    ("зустріти", "встретить"),
+    ("мріяти", "мечтать"),
+    ("гарний", "красивый"),
+    ("корисний", "полезный"),
+    ("швидкий", "быстрый"),
+    ("цікавий", "интересный"),
+    ("дешевий", "дешёвый"),
     ("подорож", "путешествие"),
     ("цукор", "сахар"),
     ("олівець", "карандаш"),
@@ -607,6 +617,28 @@ def _distractors(pool: list[str], exclude: str, count: int, rng: random.Random) 
     return picked
 
 
+VERB, ADJECTIVE, OTHER = "verb", "adjective", "other"
+_UK_INFINITIVE = re.compile(r"(ти|тися|тись)$")
+_INFINITIVE = re.compile(r"(ти|тися|тись|ть|ться|чь|чься)$")  # Ukrainian or Russian
+_NOT_VERBS = frozenset({"діти", "мати"})  # their translations end like infinitives too
+_ADJECTIVE = re.compile(r"(ий|ній)$")
+
+
+def part_of_speech(word: str, note: str) -> str:
+    """A rough part of speech, enough to keep a verb's wrong options verbs.
+
+    Plural nouns also end in -ти (діти, квіти), so a verb needs an infinitive
+    at the start of its note too: a translation («позаботиться») or a
+    definition («навести аргументи…») has one."""
+    first = (norm(word).split() or [""])[0]
+    if first not in _NOT_VERBS and _UK_INFINITIVE.search(first):
+        opening = [token.strip("'-") for token in _WORD.findall(norm(note))[:3]]
+        return VERB if any(len(t) > 3 and _INFINITIVE.search(t) for t in opening) else OTHER
+    if " " not in norm(word) and _ADJECTIVE.search(first):
+        return ADJECTIVE
+    return OTHER
+
+
 def _vocab_pool(item: VocabItem, items: list[Item], rng: random.Random, attr: str) -> list[str]:
     """Wrong options of the same kind as the right one, so that none stands out."""
     vocab = [
@@ -618,24 +650,33 @@ def _vocab_pool(item: VocabItem, items: list[Item], rng: random.Random, attr: st
         and norm(other.word) != norm(item.word)
         and norm(other.note) != norm(item.note)
     ]
-    same = [getattr(other, attr) for other in vocab if other.topic == item.topic]
-    other = [getattr(other, attr) for other in vocab if other.topic != item.topic]
+    speech = part_of_speech(item.word, item.note)
+    alike: dict[str, bool] = {}  # is this option the same part of speech as the answer
+
+    def value(word: str, note: str) -> str:
+        text = (word if attr == "word" else note).replace("\u0301", "" if item.own else "\u0301")
+        alike[text] = alike.get(text, False) or part_of_speech(word, note) == speech
+        return text
+
+    same = [value(other.word, other.note) for other in vocab if other.topic == item.topic]
+    other = [value(other.word, other.note) for other in vocab if other.topic != item.topic]
     rng.shuffle(same)
     rng.shuffle(other)
     if not item.own:
-        return same + other
+        # The sort is stable: within one part of speech the topic's own words come first.
+        return sorted(same + other, key=lambda text: not alike[text])
     fillers = []
     if attr == "word" or item.translated:
         pairs = [pair for pair in _FILLERS if norm(item.word) != pair[0] and norm(item.note) != pair[1]]
-        fillers = [pair[0 if attr == "word" else 1] for pair in pairs]
+        fillers = [value(*pair) for pair in pairs]
         rng.shuffle(fillers)
-    # The class deck marks the stress and the user's own words do not.
-    pool = [value.replace("\u0301", "") for value in same + other + fillers]
+    # The class deck marks the stress and the user's own words do not: value() drops it.
+    pool = same + other + fillers
     size = len(getattr(item, attr).split())
 
-    def unlike(value: str) -> tuple[bool, int]:
-        words = len(value.split())
-        return ((words > 1) != (size > 1), abs(words - size) // 2)
+    def unlike(text: str) -> tuple[bool, bool, int]:
+        words = len(text.split())
+        return ((words > 1) != (size > 1), not alike[text], abs(words - size) // 2)
 
     return sorted(pool, key=unlike)  # words with words, phrases with phrases of a similar length
 
@@ -658,7 +699,10 @@ def _listed(options: list[str]) -> str:
 
 def _with_answers(exercise: grammar.Exercise) -> str:
     """HTML: the sentence with the right answer in bold, the other right forms in brackets."""
-    words = [f"<b>{_esc(answer)}</b>" for answer in exercise.answers]
+    first = exercise.sentence.startswith(grammar.GAP)  # the answer opens the sentence
+    words = [
+        f"<b>{_esc(answer[:1].upper() + answer[1:] if first else answer)}</b>" for answer in exercise.answers
+    ]
     shown = words[0] + (f" (або {' або '.join(words[1:])})" if len(words) > 1 else "")
     if not exercise.sentence:
         return shown

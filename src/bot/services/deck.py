@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from bot.services import grammar
 from bot.services.grammar import SECTION_TAG
 from bot.services.grammar import is_section as _is_section_text
 from bot.services.lesson_cards import Draft, SectionDraft, assign_ids, only_new, render_visible
@@ -314,6 +315,39 @@ class DeckEditor:
                 topic=tags.pop() if len(tags) == 1 else "",
                 sections=sections,
             )
+
+    async def put_section(self, text: str) -> tuple[SectionNote, bool]:
+        """Write a ready grammar section into the deck as it is, without the model.
+
+        A section with the same title and tags is replaced in place and keeps
+        its id, so a corrected file does not make a second copy, and answers to
+        unchanged exercises still count. Returns (what was written, is it new)."""
+        section = grammar.parse_section(text)
+        if section is None or not (section.parts or section.exercises):
+            raise ValueError("not a grammar section")
+        clean = grammar.render_section(section)
+        dropped = len(grammar.exercise_numbers(text)) - len(section.exercises)
+        same = (grammar.fold(section.title), section.tags)
+        async with self._lock:
+            document = await self.store.read()
+            cards = load_cards(document)
+            card_id = ""
+            updated = []
+            for card in cards:
+                old = grammar.parse_section(card.text)
+                if not card_id and old is not None and (grammar.fold(old.title), old.tags) == same:
+                    card_id = card.id
+                    card = _drip().Card(card.id, clean, first_day=card.first_day)
+                updated.append(card)
+            new = not card_id
+            if new:
+                card_id = topic_only_ids([card.id for card in cards], 1)[0]
+                updated.append(_drip().Card(card_id, clean))
+            await self.store.write(replace_cards(document, updated))
+            # /deck_undo deletes the last batch: it must not delete a section that was only corrected.
+            self.batches.set([card_id] if new else [])
+            note = SectionNote(card_id, section.title, len(section.parts), len(section.exercises), dropped)
+            return note, new
 
     async def repeat(
         self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle

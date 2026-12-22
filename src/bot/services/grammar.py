@@ -341,6 +341,21 @@ def parse_section(text: str) -> Section | None:
     return Section(title, cleaned, tuple(exercises), tags)
 
 
+def exercise_numbers(text: str) -> list[int]:
+    """Numbers of all exercises written in a section's text, good or not."""
+    numbers: list[int] = []
+    inside = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith(PART_MARK):
+            inside = False
+        elif line.startswith(EXERCISE_MARK[0]):
+            inside = True
+        elif inside and (match := _NUMBERED.match(line)):
+            numbers.append(int(match.group(1)))
+    return numbers
+
+
 def render_section(section: Section) -> str:
     """The card text, without the id comment."""
     lines = [f"{TITLE_MARK} {section.title}"]
