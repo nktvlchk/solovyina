@@ -490,8 +490,8 @@ async def test_the_rule_is_read_part_by_part(make_services):
 
 async def test_the_full_section_comes_before_older_short_cards(make_services):
     short = "🧠 Стара коротка картка\n\nКоротко.\n\n❌ другом\n✅ другові\n\n#правило #відмінки #давальний"
-    old, *rest = load_cards(DECK)
-    deck = replace_cards(DECK, [drip.Card("R90", short), old, *rest])
+    example = EXAMPLE.read_text(encoding="utf-8")
+    deck = replace_cards(example, [drip.Card("R90", short), *load_cards(example)])
     _svc, ctx = _class_ctx(make_services, deck)
     first = await _tap(ctx, f"tq:k:{DATIVE.id}:0")
     assert "📘 <b>Давальний відмінок</b>" in first.callback_query.edited_text[-1]
