@@ -54,7 +54,7 @@ The keyboard has four buttons: Теми, Перевір мене, Поясни �
 
 | Feature | How |
 |---|---|
-| Translation ru ⇄ uk | Claude detects the language and translates; dictionary for single known words; Google Translate / MyMemory as fallback |
+| Translation ru ⇄ uk | Claude detects the language and translates; dictionary for single known words, then Wiktionary for a word it has as Ukrainian and not as Russian; Google Translate / MyMemory as fallback |
 | `/check` | explanations in Ukrainian only |
 | "Перевір мене" (`/check`) | model returns validated JSON: max 3 corrections, error vs style, "no errors" allowed |
 | Feedback per correction | stored with model name and prompt version, re-voting allowed, no duplicates |
@@ -149,7 +149,7 @@ PYTHONPATH=src python -m bot
 | `GOOGLE_TRANSLATE_API_KEY` | no | — | official Google Cloud Translation API as fallback |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
 | `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction) |
-| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
+| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
 | `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |
