@@ -229,7 +229,10 @@ def make_exercise(
     ][:MAX_WRONG]
     if not bad:
         return None
-    if not all(ukrainian(text) for text in (sentence, base, why, *right, *bad)):
+    # A person may write the hint or the "why" with a Russian word («билет»):
+    # that is the point of an exercise on calques. From the model it is an error.
+    checked = (sentence, *right, *bad, *((base, why) if need_why else ()))
+    if not all(ukrainian(text) for text in checked):
         return None
     return Exercise(kind, sentence, base, tuple(right), tuple(bad), why)
 
@@ -339,6 +342,27 @@ def parse_section(text: str) -> Section | None:
     if not title:
         return None
     return Section(title, cleaned, tuple(exercises), tags)
+
+
+def split_sections(text: str) -> list[str]:
+    """The sections of one file: they are separated by a line of dashes, as in the deck."""
+    chunks = re.split(r"\n-{3,}[ \t]*\n", "\n" + text.replace("\r\n", "\n") + "\n")
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
+def exercise_numbers(text: str) -> list[int]:
+    """Numbers of all exercises written in a section's text, good or not."""
+    numbers: list[int] = []
+    inside = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith(PART_MARK):
+            inside = False
+        elif line.startswith(EXERCISE_MARK[0]):
+            inside = True
+        elif inside and (match := _NUMBERED.match(line)):
+            numbers.append(int(match.group(1)))
+    return numbers
 
 
 def render_section(section: Section) -> str:

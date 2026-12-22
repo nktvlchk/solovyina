@@ -177,6 +177,17 @@ format is plain Markdown (see `docs/deck.example.md`), so a section can also be
 written or fixed by hand in the gist; an exercise that does not parse is not
 shown, and the rest of the deck is unaffected.
 
+A **ready section** needs no model: an admin sends it to the bot in a private
+chat as a `.md` or `.txt` file (or as the text after `/learn`). It is written
+word for word; the note says how many exercises were skipped. A file with the
+same title and tags replaces the section and keeps its id, so a correction does
+not make a second copy and does not reset anyone's progress. `/deck_undo`
+removes sections that were just added, not ones that were only corrected. One
+file (up to 700 KB) can hold many sections, separated by a line of `---`: they
+are written together, or none of them if one is not a section. A hint in
+brackets or a «why» written by hand may hold a Russian word (`(билет)`): that
+is the point of an exercise on calques. The model's own exercises may not.
+
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
 `claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,
 tables and scans need it, and there are only a few handouts a week. A grammar

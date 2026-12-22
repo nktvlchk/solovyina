@@ -33,7 +33,7 @@ import html
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bot.language import Lang, detect_language
 from bot.services import grammar
@@ -67,6 +67,16 @@ _CASE_STEMS = {name[:-2]: name for name in CASES}  # давальн(ий), да�
 # Everyday pairs that fill the wrong options while a personal list is short.
 _FILLERS = (
     ("тиждень", "неделя"),
+    ("чекати", "ждать"),
+    ("шукати", "искать"),
+    ("запитувати", "спрашивать"),
+    ("зустріти", "встретить"),
+    ("мріяти", "мечтать"),
+    ("гарний", "красивый"),
+    ("корисний", "полезный"),
+    ("швидкий", "быстрый"),
+    ("цікавий", "интересный"),
+    ("дешевий", "дешёвый"),
     ("подорож", "путешествие"),
     ("цукор", "сахар"),
     ("олівець", "карандаш"),
@@ -176,6 +186,7 @@ class RuleItem:
     # A grammar section: its rule in parts, (heading, text), and how many exercises it has.
     parts: tuple[tuple[str, str], ...] = ()
     exercises: int = 0
+    sub: str = ""  # its subtopic: «наказовий_спосіб» inside «дієслова»
 
     @property
     def section(self) -> str:
@@ -195,6 +206,7 @@ class ExerciseItem:
     title: str  # the section's title
     exercise: grammar.Exercise
     tags: tuple[str, ...] = ()
+    sub: str = ""
     own = False  # never the user's own
 
     @property
@@ -243,7 +255,11 @@ def grammar_path(item: RuleItem | ExerciseItem) -> tuple[str, ...]:
     """(topic,) or, for a rule about one case, ("відмінки", "давальний").
 
     The case comes from a hashtag, or from the title of a rule that is about
-    cases ("Давальний відмінок: учневі")."""
+    cases ("Давальний відмінок: учневі"). Any other topic has a second level
+    where the deck has a grammar section for it (see `_subtopic`):
+    ("дієслова", "наказовий_спосіб")."""
+    if item.sub:
+        return (item.topic, item.sub)
     for tag in item.tags:
         if tag in CASES:
             return (CASES_TOPIC, tag)
@@ -267,7 +283,8 @@ def subtopics(scope: Scope, items: list[Item]) -> list[Scope]:
 
     def order(path: tuple[str, ...]) -> tuple:
         name = path[-1]
-        return (name == NO_TOPIC, CASES.index(name) if name in CASES and depth else -1, -last_seen[path])
+        seen = last_seen[path] if depth else -last_seen[path]  # inside a topic: as in a textbook
+        return (name == NO_TOPIC, CASES.index(name) if name in CASES and depth else -1, seen)
 
     return [Scope(scope.section, path) for path in sorted(last_seen, key=order)]
 
@@ -329,9 +346,18 @@ def extract_items(cards) -> list[Item]:
     return [item for item in _extract(cards) if not isinstance(item, RuleItem) or item.right]
 
 
+def _subtopic(tags: tuple[str, ...], known=None) -> str:
+    """The second hashtag names a subtopic: #дієслова #наказовий_спосіб. A short
+    rule card gets one only when a section has the same pair (`known`)."""
+    if len(tags) < 2 or tags[1] in CASES or (known is not None and tags[:2] not in known):
+        return ""
+    return tags[1]
+
+
 def _section_items(card, section: grammar.Section) -> list[Item]:
     """The section's rule (to read, if it has one) and one item per exercise."""
     topic = section.tags[0] if section.tags else NO_TOPIC
+    sub = _subtopic(section.tags)
     rule = RuleItem(
         _key("s", str(card.id)),
         topic,
@@ -342,12 +368,13 @@ def _section_items(card, section: grammar.Section) -> list[Item]:
         section.tags,
         parts=section.parts,
         exercises=len(section.exercises),
+        sub=sub,
     )
     found: list[Item] = [rule] if section.parts else []
     path = "/".join(grammar_path(rule))
     for exercise in section.exercises:
         key = _key("x", path, exercise.key)
-        found.append(ExerciseItem(key, topic, section.title, exercise, section.tags))
+        found.append(ExerciseItem(key, topic, section.title, exercise, section.tags, sub))
     return found
 
 
@@ -379,7 +406,13 @@ def _extract(cards) -> list[Item]:
         if rule is not None:
             found.pop(rule.key, None)
             found[rule.key] = rule
-    return list(found.values())
+    known = {item.tags[:2] for item in found.values() if isinstance(item, ExerciseItem) and item.sub}
+    return [
+        replace(item, sub=_subtopic(item.tags, known))
+        if isinstance(item, RuleItem) and not item.sub
+        else item
+        for item in found.values()
+    ]
 
 
 def personal_items(cards: list[Card], labels: dict[int, str] | None = None) -> list[Item]:
@@ -607,6 +640,28 @@ def _distractors(pool: list[str], exclude: str, count: int, rng: random.Random) 
     return picked
 
 
+VERB, ADJECTIVE, OTHER = "verb", "adjective", "other"
+_UK_INFINITIVE = re.compile(r"(ти|тися|тись)$")
+_INFINITIVE = re.compile(r"(ти|тися|тись|ть|ться|чь|чься)$")  # Ukrainian or Russian
+_NOT_VERBS = frozenset({"діти", "мати"})  # their translations end like infinitives too
+_ADJECTIVE = re.compile(r"(ий|ній)$")
+
+
+def part_of_speech(word: str, note: str) -> str:
+    """A rough part of speech, enough to keep a verb's wrong options verbs.
+
+    Plural nouns also end in -ти (діти, квіти), so a verb needs an infinitive
+    at the start of its note too: a translation («позаботиться») or a
+    definition («навести аргументи…») has one."""
+    first = (norm(word).split() or [""])[0]
+    if first not in _NOT_VERBS and _UK_INFINITIVE.search(first):
+        opening = [token.strip("'-") for token in _WORD.findall(norm(note))[:3]]
+        return VERB if any(len(t) > 3 and _INFINITIVE.search(t) for t in opening) else OTHER
+    if " " not in norm(word) and _ADJECTIVE.search(first):
+        return ADJECTIVE
+    return OTHER
+
+
 def _vocab_pool(item: VocabItem, items: list[Item], rng: random.Random, attr: str) -> list[str]:
     """Wrong options of the same kind as the right one, so that none stands out."""
     vocab = [
@@ -618,24 +673,33 @@ def _vocab_pool(item: VocabItem, items: list[Item], rng: random.Random, attr: st
         and norm(other.word) != norm(item.word)
         and norm(other.note) != norm(item.note)
     ]
-    same = [getattr(other, attr) for other in vocab if other.topic == item.topic]
-    other = [getattr(other, attr) for other in vocab if other.topic != item.topic]
+    speech = part_of_speech(item.word, item.note)
+    alike: dict[str, bool] = {}  # is this option the same part of speech as the answer
+
+    def value(word: str, note: str) -> str:
+        text = (word if attr == "word" else note).replace("\u0301", "" if item.own else "\u0301")
+        alike[text] = alike.get(text, False) or part_of_speech(word, note) == speech
+        return text
+
+    same = [value(other.word, other.note) for other in vocab if other.topic == item.topic]
+    other = [value(other.word, other.note) for other in vocab if other.topic != item.topic]
     rng.shuffle(same)
     rng.shuffle(other)
     if not item.own:
-        return same + other
+        # The sort is stable: within one part of speech the topic's own words come first.
+        return sorted(same + other, key=lambda text: not alike[text])
     fillers = []
     if attr == "word" or item.translated:
         pairs = [pair for pair in _FILLERS if norm(item.word) != pair[0] and norm(item.note) != pair[1]]
-        fillers = [pair[0 if attr == "word" else 1] for pair in pairs]
+        fillers = [value(*pair) for pair in pairs]
         rng.shuffle(fillers)
-    # The class deck marks the stress and the user's own words do not.
-    pool = [value.replace("\u0301", "") for value in same + other + fillers]
+    # The class deck marks the stress and the user's own words do not: value() drops it.
+    pool = same + other + fillers
     size = len(getattr(item, attr).split())
 
-    def unlike(value: str) -> tuple[bool, int]:
-        words = len(value.split())
-        return ((words > 1) != (size > 1), abs(words - size) // 2)
+    def unlike(text: str) -> tuple[bool, bool, int]:
+        words = len(text.split())
+        return ((words > 1) != (size > 1), not alike[text], abs(words - size) // 2)
 
     return sorted(pool, key=unlike)  # words with words, phrases with phrases of a similar length
 
@@ -658,7 +722,10 @@ def _listed(options: list[str]) -> str:
 
 def _with_answers(exercise: grammar.Exercise) -> str:
     """HTML: the sentence with the right answer in bold, the other right forms in brackets."""
-    words = [f"<b>{_esc(answer)}</b>" for answer in exercise.answers]
+    first = exercise.sentence.startswith(grammar.GAP)  # the answer opens the sentence
+    words = [
+        f"<b>{_esc(answer[:1].upper() + answer[1:] if first else answer)}</b>" for answer in exercise.answers
+    ]
     shown = words[0] + (f" (або {' або '.join(words[1:])})" if len(words) > 1 else "")
     if not exercise.sentence:
         return shown

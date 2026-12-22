@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from bot.services import grammar
 from bot.services.grammar import SECTION_TAG
 from bot.services.grammar import is_section as _is_section_text
 from bot.services.lesson_cards import Draft, SectionDraft, assign_ids, only_new, render_visible
@@ -314,6 +315,54 @@ class DeckEditor:
                 topic=tags.pop() if len(tags) == 1 else "",
                 sections=sections,
             )
+
+    async def put_sections(self, text: str) -> list[tuple[SectionNote, bool]]:
+        """Write ready grammar sections into the deck as they are, without the model.
+
+        `text` holds one section or several, separated by lines of dashes; all
+        of them are written at once or, if one is not a section, none is. A
+        section with the same title and tags is replaced in place and keeps its
+        id, so a corrected file does not make a second copy, and answers to
+        unchanged exercises still count. Returns (what was written, is it new)
+        for each section."""
+        ready = []
+        for chunk in grammar.split_sections(text):
+            section = grammar.parse_section(chunk)
+            if section is None or not (section.parts or section.exercises):
+                raise ValueError("not a grammar section")
+            dropped = len(grammar.exercise_numbers(chunk)) - len(section.exercises)
+            ready.append((section, dropped))
+        if not ready:
+            raise ValueError("empty")
+        async with self._lock:
+            document = await self.store.read()
+            updated = load_cards(document)
+            places: dict[tuple, int] = {}
+            for index, card in enumerate(updated):
+                old = grammar.parse_section(card.text)
+                if old is not None:
+                    places.setdefault((grammar.fold(old.title), old.tags), index)
+            results = []
+            for section, dropped in ready:
+                same = (grammar.fold(section.title), section.tags)
+                clean = grammar.render_section(section)
+                new = same not in places
+                if new:
+                    card_id = topic_only_ids([card.id for card in updated], 1)[0]
+                    places[same] = len(updated)
+                    updated.append(_drip().Card(card_id, clean))
+                else:
+                    card = updated[places[same]]
+                    card_id = card.id
+                    updated[places[same]] = _drip().Card(card_id, clean, first_day=card.first_day)
+                note = SectionNote(
+                    card_id, section.title, len(section.parts), len(section.exercises), dropped
+                )
+                results.append((note, new))
+            await self.store.write(replace_cards(document, updated))
+            # /deck_undo deletes the last batch: it must not delete a section that was only corrected.
+            self.batches.set([note.id for note, new in results if new])
+            return results
 
     async def repeat(
         self, ids: list[str], *, today: date | None = None, shuffle=random.shuffle
