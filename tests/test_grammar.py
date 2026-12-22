@@ -488,6 +488,17 @@ async def test_the_rule_is_read_part_by_part(make_services):
     assert "братові або брату, учневі або учню" in seen and "вони — їм" in seen
 
 
+async def test_the_full_section_comes_before_older_short_cards(make_services):
+    short = "🧠 Стара коротка картка\n\nКоротко.\n\n❌ другом\n✅ другові\n\n#правило #відмінки #давальний"
+    example = EXAMPLE.read_text(encoding="utf-8")
+    deck = replace_cards(example, [drip.Card("R90", short), *load_cards(example)])
+    _svc, ctx = _class_ctx(make_services, deck)
+    first = await _tap(ctx, f"tq:k:{DATIVE.id}:0")
+    assert "📘 <b>Давальний відмінок</b>" in first.callback_query.edited_text[-1]
+    last = await _tap(ctx, f"tq:k:{DATIVE.id}:99")
+    assert "Стара коротка картка" in last.callback_query.edited_text[-1]
+
+
 async def test_long_rules_fit_telegram_and_lose_nothing(make_services):
     long = "\n".join(f"Рядок {n}: " + "приклад " * 30 for n in range(60))
     parts = "\n\n".join(f"🔹 Частина {n}\n{long}" for n in range(3))

@@ -200,7 +200,8 @@ async def shelf(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Shelf:
         return result
     try:
         result.items = [*await cache.items(), *own]
-        result.rules += await cache.rules()
+        # A full section first, then the short old cards on the same topic.
+        result.rules += sorted(await cache.rules(), key=lambda rule: not rule.parts)
     except DeckError:
         result.failed = True
     return result
