@@ -187,6 +187,7 @@ class RuleItem:
     parts: tuple[tuple[str, str], ...] = ()
     exercises: int = 0
     sub: str = ""  # its subtopic: «наказовий_спосіб» inside «дієслова»
+    full: str = ""  # a short card as written, with every ✅ and ❌ line, to read in 📖
 
     @property
     def section(self) -> str:
@@ -331,9 +332,11 @@ def _rule(text: str, topic: str) -> RuleItem | None:
         for line in content[1:]
         if not line.startswith(("❌", "✅", "#")) and not line.startswith(_REPEAT_MARK)
     )
-    if not title or not (body or right):
+    full = "\n".join(line for line in content[1:] if not line.startswith(("#", _REPEAT_MARK)))
+    if not title or not (full or right):
         return None
-    return RuleItem(_key("r", norm(title), norm(right)), topic, title, body, wrong, right, _tags(text))
+    key = _key("r", norm(title), norm(right))
+    return RuleItem(key, topic, title, body, wrong, right, _tags(text), full=full)
 
 
 def extract_rules(cards) -> list[RuleItem]:

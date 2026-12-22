@@ -619,3 +619,28 @@ def test_old_rule_cards_still_work():
     question = make_question(rule, [rule], random.Random(1))
     assert question.right(question.correct) and not question.also
     assert not any(question.right(n) for n in range(len(question.options)) if n != question.correct)
+
+
+async def test_a_short_card_is_read_with_all_of_its_examples(make_services):
+    """Only the first ✅ was shown: «Для «ми» додаємо -мо:» ended with nothing."""
+    short = (
+        "🧠 Наказовий після приголосного\n\nУ 2-й особі:\n✅ стань, сядь;\nДля «ми» додаємо -мо:\n"
+        "✅ станьмо, сядьмо;\n❌ давайте сядемо\n\n#правило #дієслова"
+    )
+    long = (
+        "🧠 Довга\n\n"
+        + "\n".join(f"✅ приклад {n} " + "слово " * 20 for n in range(60))
+        + "\n\n#правило #дієслова"
+    )
+    deck = replace_cards(DECK, [*load_cards(DECK), drip.Card("R90", short), drip.Card("R91", long)])
+    _svc, ctx = _class_ctx(make_services, deck)
+    verbs = Scope(GRAMMAR, ("дієслова",))
+    seen = []
+    for page in range(12):
+        tap = await _tap(ctx, f"tq:k:{verbs.id}:{page}")
+        seen.append(tap.callback_query.edited_text[-1])
+    text = "\n".join(seen)
+    assert "Для «ми» додаємо -мо:\n✅ станьмо, сядьмо;\n❌ давайте сядемо" in text
+    assert "#правило" not in text
+    assert all(f"приклад {n} " in text for n in range(60))
+    assert max(map(len, seen)) <= 4096
