@@ -131,6 +131,9 @@ async def translate_text(update: Update, context: ContextTypes.DEFAULT_TYPE, tex
     use_auto = svc.user_settings.get_direction(user_id(update)) is Direction.AUTO and not (
         _exact_dictionary_word(svc, text, direction)
     )
+    if use_auto and len(text.split()) == 1 and await svc.translation.is_ukrainian_word(text):
+        # A dictionary entry is better than a guess of the model.
+        direction, detected, use_auto = Direction.UK_RU, True, False
     if use_auto and await _auto_translate_and_reply(update, context, text):
         return
     guessed = False

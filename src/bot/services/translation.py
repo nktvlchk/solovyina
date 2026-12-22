@@ -1,6 +1,8 @@
 """Translation chain.
 
 Single word:  local dictionary -> Wiktionary -> Claude -> Google Translate -> MyMemory
+              (with the direction on "auto", Wiktionary comes first only for a
+              word it knows as Ukrainian and not as Russian)
 Phrase:       Claude -> Google Translate -> MyMemory
 
 Claude is used only when ANTHROPIC_API_KEY is set and the daily budget allows;
@@ -109,6 +111,13 @@ def _garbled(out: str, text: str) -> bool:
     )
 
 
+CAREFUL_WORDS = 4  # up to this many words there is little context: ask the stronger model
+
+
+def _short(text: str) -> bool:
+    return len(text.split()) <= CAREFUL_WORDS
+
+
 def _plausible(out: str, text: str, direction: Direction) -> bool:
     return (
         bool(out)
@@ -194,7 +203,9 @@ class TranslationService:
             return None
         started = time.monotonic()
         try:
-            out = await self.llm.translate(text, direction.source.value, direction.target.value)
+            out = await self.llm.translate(
+                text, direction.source.value, direction.target.value, careful=_short(text)
+            )
         except ProviderError:
             self._metric("provider_error.llm")
             return None
@@ -267,6 +278,20 @@ class TranslationService:
             lookup.uk_word = normalize(word)
         return lookup
 
+    def _same_language(self, out: str, direction: Direction) -> bool:
+        """The one-word answer is known to the dictionary only as a word of the
+        language it was translated FROM: a synonym instead of a translation."""
+        in_uk, in_ru = self.dictionary.has_uk(out), self.dictionary.has_ru(out)
+        return in_uk and not in_ru if direction is Direction.UK_RU else in_ru and not in_uk
+
+    async def is_ukrainian_word(self, word: str) -> bool:
+        """Wiktionary has this word as Ukrainian and does not have it as Russian,
+        so nobody needs to guess the language."""
+        if not looks_like_target(word, Lang.UK) or self.dictionary.has_ru(word):
+            return False
+        entry = await self._wiktionary(normalize(word))
+        return entry is not None and not entry.also_russian
+
     # ------------------------------------------------------------ auto (Claude)
     async def translate_auto(
         self, text: str, user_id: int | None = None
@@ -280,7 +305,7 @@ class TranslationService:
             return None
         started = time.monotonic()
         try:
-            raw = await self.llm.translate_auto(text)
+            raw = await self.llm.translate_auto(text, careful=_short(text))
         except ProviderError:
             self._metric("provider_error.llm")
             return None
@@ -296,7 +321,7 @@ class TranslationService:
         if source is Lang.UNKNOWN:
             return None
         direction = Direction.from_source(source)
-        if not _plausible(out, text, direction):
+        if not _plausible(out, text, direction) or self._same_language(out, direction):
             return None
         return TranslationResult(text=out, source=Source.LLM, metadata={"model": self.llm.model}), direction
 

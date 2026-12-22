@@ -75,6 +75,7 @@ def parse_ukrainian_section(word: str, wikitext: str) -> WiktionaryEntry | None:
         synonyms=tuple(_list_section(section, "Синонимы")[:4]),
         examples=tuple(_examples(section)[:1]),
         url=PAGE_URL + quote(word),
+        also_russian=bool(re.search(r"=\s*\{\{-ru-\}\}\s*=|=\s*Русский\s*=", wikitext)),
     )
 
 

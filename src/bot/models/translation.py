@@ -51,3 +51,4 @@ class WiktionaryEntry:
     synonyms: tuple[str, ...] = ()
     examples: tuple[str, ...] = ()
     url: str = ""
+    also_russian: bool = False  # the same spelling is a Russian word too

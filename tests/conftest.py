@@ -68,14 +68,16 @@ class FakeLLM:
         self.seen_topics: tuple = ()
         self.notes = None
 
-    async def translate(self, text, source, target):
+    async def translate(self, text, source, target, careful=False):
         self.calls.append("translate")
+        self.careful = careful
         if self.fail:
             raise ProviderError("anthropic", "APIError")
         return self._translate
 
-    async def translate_auto(self, text):
+    async def translate_auto(self, text, careful=False):
         self.calls.append("auto")
+        self.careful = careful
         if self.fail or not self._auto:
             raise ProviderError("anthropic", "APIError")
         return self._auto
