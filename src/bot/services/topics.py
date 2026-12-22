@@ -33,7 +33,7 @@ import html
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bot.language import Lang, detect_language
 from bot.services import grammar
@@ -186,6 +186,7 @@ class RuleItem:
     # A grammar section: its rule in parts, (heading, text), and how many exercises it has.
     parts: tuple[tuple[str, str], ...] = ()
     exercises: int = 0
+    sub: str = ""  # its subtopic: «наказовий_спосіб» inside «дієслова»
 
     @property
     def section(self) -> str:
@@ -205,6 +206,7 @@ class ExerciseItem:
     title: str  # the section's title
     exercise: grammar.Exercise
     tags: tuple[str, ...] = ()
+    sub: str = ""
     own = False  # never the user's own
 
     @property
@@ -253,7 +255,11 @@ def grammar_path(item: RuleItem | ExerciseItem) -> tuple[str, ...]:
     """(topic,) or, for a rule about one case, ("відмінки", "давальний").
 
     The case comes from a hashtag, or from the title of a rule that is about
-    cases ("Давальний відмінок: учневі")."""
+    cases ("Давальний відмінок: учневі"). Any other topic has a second level
+    where the deck has a grammar section for it (see `_subtopic`):
+    ("дієслова", "наказовий_спосіб")."""
+    if item.sub:
+        return (item.topic, item.sub)
     for tag in item.tags:
         if tag in CASES:
             return (CASES_TOPIC, tag)
@@ -277,7 +283,8 @@ def subtopics(scope: Scope, items: list[Item]) -> list[Scope]:
 
     def order(path: tuple[str, ...]) -> tuple:
         name = path[-1]
-        return (name == NO_TOPIC, CASES.index(name) if name in CASES and depth else -1, -last_seen[path])
+        seen = last_seen[path] if depth else -last_seen[path]  # inside a topic: as in a textbook
+        return (name == NO_TOPIC, CASES.index(name) if name in CASES and depth else -1, seen)
 
     return [Scope(scope.section, path) for path in sorted(last_seen, key=order)]
 
@@ -339,9 +346,18 @@ def extract_items(cards) -> list[Item]:
     return [item for item in _extract(cards) if not isinstance(item, RuleItem) or item.right]
 
 
+def _subtopic(tags: tuple[str, ...], known=None) -> str:
+    """The second hashtag names a subtopic: #дієслова #наказовий_спосіб. A short
+    rule card gets one only when a section has the same pair (`known`)."""
+    if len(tags) < 2 or tags[1] in CASES or (known is not None and tags[:2] not in known):
+        return ""
+    return tags[1]
+
+
 def _section_items(card, section: grammar.Section) -> list[Item]:
     """The section's rule (to read, if it has one) and one item per exercise."""
     topic = section.tags[0] if section.tags else NO_TOPIC
+    sub = _subtopic(section.tags)
     rule = RuleItem(
         _key("s", str(card.id)),
         topic,
@@ -352,12 +368,13 @@ def _section_items(card, section: grammar.Section) -> list[Item]:
         section.tags,
         parts=section.parts,
         exercises=len(section.exercises),
+        sub=sub,
     )
     found: list[Item] = [rule] if section.parts else []
     path = "/".join(grammar_path(rule))
     for exercise in section.exercises:
         key = _key("x", path, exercise.key)
-        found.append(ExerciseItem(key, topic, section.title, exercise, section.tags))
+        found.append(ExerciseItem(key, topic, section.title, exercise, section.tags, sub))
     return found
 
 
@@ -389,7 +406,13 @@ def _extract(cards) -> list[Item]:
         if rule is not None:
             found.pop(rule.key, None)
             found[rule.key] = rule
-    return list(found.values())
+    known = {item.tags[:2] for item in found.values() if isinstance(item, ExerciseItem) and item.sub}
+    return [
+        replace(item, sub=_subtopic(item.tags, known))
+        if isinstance(item, RuleItem) and not item.sub
+        else item
+        for item in found.values()
+    ]
 
 
 def personal_items(cards: list[Card], labels: dict[int, str] | None = None) -> list[Item]:

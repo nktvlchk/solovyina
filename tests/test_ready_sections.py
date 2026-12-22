@@ -6,16 +6,20 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from bot.handlers import ingest
+from bot.handlers.topics import _name
 from bot.services import grammar
 from bot.services.deck import DeckEditor, load_cards
 from bot.services.topics import (
     ADJECTIVE,
+    GRAMMAR,
     OTHER,
     VERB,
+    Scope,
     VocabItem,
     extract_items,
     make_question,
     part_of_speech,
+    subtopics,
 )
 from bot.storage.repositories import DeckBatchRepository
 from tests.conftest import FakeLLM, make_context, make_update
@@ -116,6 +120,50 @@ async def test_the_same_section_is_replaced_and_keeps_its_id_and_progress(make_s
     assert {item.key for item in extract_items(cards)} == before
     assert await svc.deck.undo() == ()  # a corrected section is not deleted by /deck_undo
     assert len(load_cards(memory.text)) == 2
+
+
+async def test_one_file_can_hold_several_sections(make_services):
+    svc, _llm, memory = _services(make_services)
+    verbs = (
+        SECTION.replace("📘 Давальний відмінок", "📘 Наказовий спосіб")
+        .replace("#відмінки #давальний", "#дієслова #наказовий_спосіб")
+        .replace("Я подарував", "Я приніс")
+    )
+    message = await _send(svc, f"{SECTION}\n---\n\n{verbs}")
+    assert [card.id for card in load_cards(memory.text)] == ["R01", "T001", "T002"]
+    assert "Додав розділи: 2" in _said(message)
+    assert svc.deck.batches.get() == ["T001", "T002"]
+    before = memory.text
+    await _send(svc, f"{SECTION}\n---\n\nце не розділ")  # one bad piece: nothing is written
+    assert memory.text == before
+
+
+def test_topics_other_than_cases_open_one_level_deeper():
+    def card(name, title, tags, text=SECTION):
+        body = text.replace("📘 Давальний відмінок", f"📘 {title}").replace("#відмінки #давальний", tags)
+        return SimpleNamespace(id=name, text=body.replace("Я подарував", f"{title}: я дав"))
+
+    old = "🧠 Наказ: «-и»\n\nПід наголосом.\n\n❌ пишь\n✅ пиши\n\n#правило #дієслова"
+    cards = [
+        SimpleNamespace(id="R1", text=f"{old} #наказовий_спосіб"),
+        SimpleNamespace(id="R2", text=old.replace("«-и»", "«-ь»").replace("пиши", "сядь") + " #вид"),
+        card("T1", "Теперішній час", "#дієслова #теперішній_час"),
+        card("T2", "Наказовий спосіб", "#дієслова #наказовий_спосіб"),
+    ]
+    items = extract_items(cards)
+    paths = {getattr(item, "title", ""): item.path for item in items}
+    assert paths["Наказовий спосіб"] == ("дієслова", "наказовий_спосіб")
+    assert paths["Наказ: «-и»"] == ("дієслова", "наказовий_спосіб")  # the old short rule joins its section
+    assert paths["Наказ: «-ь»"] == ("дієслова",)  # no section for it: stays where it was
+    inner = subtopics(Scope(GRAMMAR, ("дієслова",)), items)
+    assert [scope.path[-1] for scope in inner] == ["теперішній_час", "наказовий_спосіб"]
+    assert _name(inner[1]) == "Дієслова › наказовий спосіб"
+
+
+def test_a_russian_hint_is_allowed_by_hand_and_refused_from_the_model():
+    data = ("форма", "Купи ___ на потяг.", "билеты", ["квитки"], ["білети"], "Билет — квиток.")
+    assert grammar.make_exercise(*data) is not None
+    assert grammar.make_exercise(*data, need_why=True) is None
 
 
 async def test_other_files_and_other_people_change_nothing(make_services):

@@ -182,7 +182,11 @@ chat as a `.md` or `.txt` file (or as the text after `/learn`). It is written
 word for word; the note says how many exercises were skipped. A file with the
 same title and tags replaces the section and keeps its id, so a correction does
 not make a second copy and does not reset anyone's progress. `/deck_undo`
-removes a section that was just added, not one that was only corrected.
+removes sections that were just added, not ones that were only corrected. One
+file (up to 700 KB) can hold many sections, separated by a line of `---`: they
+are written together, or none of them if one is not a section. A hint in
+brackets or a «why» written by hand may hold a Russian word (`(билет)`): that
+is the point of an exercise on calques. The model's own exercises may not.
 
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
 `claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,

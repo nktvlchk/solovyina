@@ -22,7 +22,9 @@ id; the bot gives it a `T` id. Its parts:
   `❌` one to three wrong forms, `💡` why this answer. A form without a sentence
   is written `5. (Андрій)`. In «Знайдіть помилку» the first wrong form stands in
   the sentence and the learner taps it;
-* the tags last: `#розділ`, the topic, the case (`#давальний`).
+* the tags last: `#розділ`, the topic, the case (`#давальний`) or another
+  subtopic (`#дієслова #наказовий_спосіб`): it opens inside the topic, together
+  with the short rule cards that have the same two tags. `_` is shown as a space.
 
 An exercise that does not hold together (no gap, no wrong form, a wrong form
 that is also right) is skipped; the rest of the section stays. The example is

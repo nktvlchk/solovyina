@@ -214,7 +214,7 @@ def _name(scope: Scope) -> str:
         return "Без теми"
     if scope.section == WORDS:
         return f"#{scope.path[0]}"
-    text = " › ".join(scope.path)
+    text = " › ".join(scope.path).replace("_", " ")  # a hashtag has no spaces
     return text[:1].upper() + text[1:]
 
 

@@ -8,8 +8,9 @@ Four ways in, all ending in the same private gist:
   buttons, so a text forwarded only for translation never reaches the class.
 * /learn in a private chat: the text after it, or the next message.
 * An admin sends a ready grammar section (#розділ, see services/grammar.py)
-  as a .md or .txt file: it is written word for word, without the model, and
-  replaces the section with the same title and tags.
+  as a .md or .txt file (or several, separated by lines of dashes): it is
+  written word for word, without the model, and replaces the section with the
+  same title and tags.
 * The teacher posts in the class chat, if the bot can see that chat (group
   admin, or privacy mode off). The class chat itself gets no reply.
 
@@ -43,7 +44,7 @@ TOPIC_TTL_SECONDS = 15 * 60
 _MAX_PHOTOS = 10  # pages of one forwarded album
 _MAX_PHOTO_BYTES = 5_000_000  # the model's limit for one image
 _SECTION_FILES = (".md", ".txt")
-_MAX_SECTION_BYTES = 200_000  # a ready grammar section is plain text
+_MAX_SECTION_BYTES = 700_000  # ready grammar sections are plain text; a gist file holds up to 1 MB
 _MAX_PDF_BYTES = 20_000_000  # Telegram lets a bot download up to 20 MB
 
 _TELL = {
@@ -277,7 +278,7 @@ async def ingest_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not is_admin(context, user_id(update)):
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
         return
-    if grammar.is_section(text):
+    if grammar.is_section(text):  # by its last line, so a text of several sections too
         await _put_section(update, context, text)
         return
     await _from_model(update, context, private=True, text=text[:8000])
@@ -441,7 +442,7 @@ async def _put_section(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
         await _tell(update, context, _TELL["disabled"], private=True)
         return
     try:
-        note, new = await svc.deck.put_section(text)
+        results = await svc.deck.put_sections(text)
     except ValueError:
         await _tell(update, context, _TELL["section"], private=True)
         return
@@ -452,13 +453,19 @@ async def _put_section(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
     track(update, context, "deck", ok=True, detail="saved")
     if svc.topic_deck is not None:
         svc.topic_deck.forget()
-    end = "Скасувати: /deck_undo" if new else "Номер картки той самий, результати вправ збережено."
-    lines = [
-        "🗂 Додав розділ." if new else "🗂 Оновив розділ.",
-        _section_line(note),
-        f"Він лише в «📚 Теми › Граматика», у чат не йде. {end}",
-    ]
-    await _tell(update, context, "\n".join(lines), private=True)
+    added = [note for note, new in results if new]
+    updated = [note for note, new in results if not new]
+    lines = []
+    for title, notes in (("🗂 Додав розділи", added), ("🗂 Оновив розділи", updated)):
+        if notes:
+            lines += [f"{title}: {len(notes)}.", *(_section_line(note) for note in notes)]
+    lines.append("Розділи лише в «📚 Теми › Граматика», у чат не йдуть.")
+    if updated:
+        lines.append("В оновлених номер картки той самий, результати вправ збережено.")
+    if added:
+        lines.append("Скасувати додані: /deck_undo")
+    for piece in grammar.split_text("\n".join(lines), 4000):  # Telegram's limit is 4096
+        await _tell(update, context, piece, private=True)
 
 
 async def _section_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
