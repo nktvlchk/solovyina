@@ -129,9 +129,24 @@ async def test_full_text_stored_only_when_enabled(make_services):
     assert svc.db.query("SELECT raw_text FROM corrections")[0]["raw_text"] == TEXT
 
 
+def test_two_right_forms_are_not_a_mistake():
+    text = "Ми вчились у київ."
+    given = [
+        {**GOOD, "original": "вчились", "replacement": "вчилися"},
+        {**GOOD, "original": "київ", "replacement": "Київ"},
+    ]
+    assert [c.replacement for c in parse_check_response(_resp(given), text).corrections] == ["Київ"]
+
+
+def test_every_correcting_prompt_knows_what_a_calque_is():
+    from bot.providers.anthropic import CHECK_SYSTEM, CORRECTION_RULES, LETTER_SYSTEM, SPEECH_SYSTEM
+
+    assert all(CORRECTION_RULES in prompt for prompt in (CHECK_SYSTEM, LETTER_SYSTEM, SPEECH_SYSTEM))
+
+
 def test_check_prompt_requires_ukrainian_explanations():
     from bot.providers.anthropic import CHECK_PROMPT_VERSION, CHECK_SYSTEM
 
     assert "in Ukrainian only, never in Russian" in CHECK_SYSTEM
     assert "in Russian>" not in CHECK_SYSTEM
-    assert CHECK_PROMPT_VERSION == "check-v3"
+    assert CHECK_PROMPT_VERSION == "check-v4"

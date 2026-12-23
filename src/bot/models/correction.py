@@ -63,6 +63,16 @@ def new_short_id() -> str:
     return secrets.token_urlsafe(6)
 
 
+# «вчилися» and «вчились» are both right: whatever the model says, one is not a fix of the other.
+_REFLEXIVE = re.compile(r"(?<=\w)сь\b")
+
+
+def _parallel_forms(first: str, second: str) -> bool:
+    """Do the two differ only by -ся / -сь?"""
+    first, second = first.lower(), second.lower()
+    return first != second and _REFLEXIVE.sub("ся", first) == _REFLEXIVE.sub("ся", second)
+
+
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
@@ -105,6 +115,8 @@ def parse_check_response(raw: str, source_text: str, limit: int = MAX_CORRECTION
         explanation = str(item.get("explanation", "")).strip()
         if not original or original == replacement or not explanation:
             continue  # not a real correction
+        if _parallel_forms(original, replacement):
+            continue
         if original.lower() not in source_text.lower():
             continue  # hallucinated fragment: not in the user's text
         try:
