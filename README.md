@@ -62,6 +62,7 @@ The keyboard has six buttons: Слова, Граматика, Іспит B2, П�
 | `/check` | explanations in Ukrainian only |
 | "Перевір мене" (`/check`) | model returns validated JSON: max 3 corrections, error vs style, "no errors" allowed |
 | B2 writing (`/letter`, «✉️ Письмо» in 🎓 Іспит B2) | A task in the format of the telc B2 writing test: a formal e-mail (80+ words), a post with an opinion (150+) or a short message (30+). The tasks are our own, nothing is copied from telc. The model grades the text A–D by the three criteria of the test and gives up to 8 corrections; the bot itself counts the words, limits the first grade by the points covered and derives the second one from its five parts. No points are shown: the practice test does not say how letters turn into points. A message too short to be the text is translated as usual while the task waits (up to 6 hours, in memory). The errors go to «Мої помилки» with one tap. Not compared with grades of real examiners |
+| B2 speaking (`/speak`, «🎙 Говоріння» in 🎓 Іспит B2) | Three kinds of monologue as in the telc B2 speaking test: work (about 2 minutes), an opinion (about 3, with 5 to prepare) and an own experience (about 2, with 3 to prepare); the last two offer two topics to choose from. The topics are our own. The user answers with a voice message; ElevenLabs turns it into text word for word, and the bot asks it to delete the transcript at once. The user sees the transcript, grades A–D for the task, expression and correctness, and up to 8 corrections. Pronunciation and intonation are the fourth criterion of the test: the bot reads only the text, so it says that it does not grade them. The bot itself measures the length, the pace and the pauses of 3+ seconds; a talk under 75% of the time gets at most B for the task, under 50% at most C (our own rule, telc gives none). Punctuation, spelling and digits come from the recogniser and are never counted as mistakes. The recogniser may also silently repair a mistake: in one test recording it kept 9 of 10. Not compared with grades of real examiners. Hidden without `ELEVENLABS_API_KEY` |
 | Listening (`/listen`, «🎧 Слухати» in 🎓 Іспит B2) | Podcast episodes in slow Ukrainian by topic: title, the level given by the author, length and a link. Open to everyone. Only links: the audio and the transcripts are not copied. No questions about the episodes yet |
 | Feedback per correction | stored with model name and prompt version, re-voting allowed, no duplicates |
 | "Мої помилки" (`/mistakes`) | corrections you confirmed as errors |
@@ -80,7 +81,7 @@ The keyboard has six buttons: Слова, Граматика, Іспит B2, П�
 | "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days |
 
-Commands: `/words`, `/grammar`, `/topics`, `/exam`, `/letter`, `/listen`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
+Commands: `/words`, `/grammar`, `/topics`, `/exam`, `/letter`, `/speak`, `/listen`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
 `/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
 `/stats`, `/bugs`, `/export_bugs` (admin).
 `/review` and `/practice` were removed: they, and the buttons of the old keyboard,
@@ -153,6 +154,10 @@ PYTHONPATH=src python -m bot
 | `TELEGRAM_BOT_TOKEN` | **yes** | — | from @BotFather |
 | `ANTHROPIC_API_KEY` | no (recommended) | — | Claude: main translator, `/check`, `/explain` |
 | `GOOGLE_TRANSLATE_API_KEY` | no | — | official Google Cloud Translation API as fallback |
+| `ELEVENLABS_API_KEY` | no | — | speech to text for `/speak`. Give the key access to Speech to Text only. Turn off training on your data in the ElevenLabs account first (Terms and privacy → Data use) |
+| `ELEVENLABS_MODEL` | no | `scribe_v3` | recognition model |
+| `SPEECH_DAILY_MINUTES` | no | `30` | max minutes of speech recognised per day (all users) |
+| `SPEECH_USER_DAILY_MINUTES` | no | `15` | max minutes per user per day (in memory) |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
 | `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction) |
 | `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
@@ -181,7 +186,13 @@ provider's variables, never in the repository.
 
 * Processed: the text you send and your numeric Telegram ID.
 * Sent to third parties: Wiktionary (single words), MyMemory (translation),
-  Anthropic (checks/phrasing, if enabled), Google TTS (only when 🔊 is pressed).
+  Anthropic (checks/phrasing, if enabled), Google TTS (only when 🔊 is pressed),
+  ElevenLabs (voice messages sent as an answer in `/speak`, if enabled). ElevenLabs
+  keeps transcripts in the account history until they are deleted, so the bot
+  deletes each one right after reading it and logs a warning if that fails. Its
+  documentation does not say whether the audio goes with the transcript. Voice
+  messages sent without a chosen topic, or forwarded from someone else, are not
+  sent anywhere.
 * Stored: chosen direction; for checks only the corrected fragments, the
   explanation, model name, prompt version and your rating; own words and mistakes
   (the fragment or word and the answer); a product-analytics
@@ -191,7 +202,8 @@ provider's variables, never in the repository.
   reminders are on;
   aggregated counters; reports from the "🐞 Помилка" button (only when it is
   pressed): the request, the bot's answer and the user's comment — for photos
-  only the answer, never the image or caption.
+  only the answer, never the image or caption, for `/speak` the start of the
+  transcript, never the recording.
 * Not stored: names, usernames, message history, full texts (unless
   `STORE_RAW_TEXT=true`).
 * Logs contain no message text (library loggers that could print updates are

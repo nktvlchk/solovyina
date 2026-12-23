@@ -5,6 +5,7 @@ from telegram.ext import ContextTypes
 
 from bot import __version__
 from bot.handlers.modes import modes_keyboard
+from bot.handlers.speaking import available
 from bot.handlers.util import reply_html, services, track, user_id
 from bot.storage.backup import forget_user
 from bot.storage.database import Database
@@ -22,12 +23,13 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
         await show_menu(update, context)
         return
+    speaking = available(svc)
     text = (
         "👋 <b>Солов'їна</b> — помічник для переходу на українську\n\n"
         "💬 <b>Просто напишіть</b> слово чи фразу — перекладу між українською та російською.\n\n"
         "📚 <b>Слова</b> і 🧠 <b>Граматика</b> — тренування: ваші слова й помилки, а для учасників "
         "чату класу ще й теми з уроків. Відповідь одним дотиком.\n"
-        "🎓 <b>Іспит B2</b> — письмо з оцінкою, подкасти за темами.\n"
+        f"🎓 <b>Іспит B2</b> — письмо {'й говоріння ' if speaking else ''}з оцінкою, подкасти за темами.\n"
     )
     if svc.correction.enabled:
         text += "✍️ <b>Перевір мене</b> — перевірю ваш український текст і поясню 1–3 головні помилки.\n"
@@ -67,7 +69,8 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• 🗂 «Мої помилки» — виправлення, які ви підтвердили кнопкою «✅ Це помилка». Вони в «Граматиці».\n"
         "• Теми з уроків — для учасників чату класу. У граматиці можна відкрити окрему тему "
         "чи відмінок, почитати правило й потренувати його.\n"
-        "🎓 <b>Іспит B2</b> (/exam) — письмо, подкасти за темами, а для учасників чату класу ще й слова.\n"
+        f"🎓 <b>Іспит B2</b> (/exam) — письмо, {'говоріння, ' if available(svc) else ''}подкасти за темами, "
+        "а для учасників чату класу ще й слова.\n"
         "🗂 <b>/mistakes</b> — останні підтверджені помилки списком.\n"
         "📈 <b>/progress</b> — вірні відповіді за 7 днів і найчастіші типи помилок.\n"
         "🗓 <b>Тижнева ціль</b> — три дні з тренуванням на тиждень. "
@@ -82,8 +85,14 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "виправленням є кнопки «✅ Це помилка», «❌ Тут немає помилки», "
             "«✍️ Лише стиль» — ваша оцінка допомагає міряти якість.\n"
             "🎓 <b>/letter</b> — письмо для іспиту B2: офіційний лист, пост із думкою або коротке "
-            "повідомлення. Даю завдання, а потім оцінюю текст за критеріями іспиту.\n\n"
+            "повідомлення. Даю завдання, а потім оцінюю текст за критеріями іспиту.\n"
         )
+        if available(svc):
+            text += (
+                "🎙 <b>/speak</b> — говоріння для іспиту B2: робота, власна думка або досвід. "
+                "Даю тему, ви надсилаєте голосове, я показую розшифровку, оцінку й виправлення.\n"
+            )
+        text += "\n"
     else:
         text += "✍️ Перевірка тексту зараз вимкнена (немає ключа мовної моделі).\n\n"
     text += f"Максимальна довжина повідомлення: {max_len} символів.\n/about — джерела та ліцензії."
@@ -93,29 +102,40 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     svc = services(context)
     raw = "так (STORE_RAW_TEXT=true)" if svc.settings.store_raw_text else "ні"
+    speaking = available(svc)
     text = (
         "🔒 <b>Приватність</b>\n\n"
         "<b>Що обробляється:</b> текст, який ви надсилаєте, фото в особистому чаті, "
+        f"{'голосові в «Говорінні», ' if speaking else ''}"
         "повідомлення викладача з класового чату, якщо це увімкнено, "
         "і ваш числовий Telegram ID.\n\n"
         "<b>Кому передається текст:</b>\n"
         "• Wiktionary (ru.wiktionary.org) — окреме слово;\n"
         "• Anthropic — переклад, якщо слова немає в словнику, "
-        "/check і /letter, словникові пояснення, природні формулювання, "
+        f"/check, /letter{' і розшифровка голосового з /speak' if speaking else ''}, "
+        "словникові пояснення, природні формулювання, "
         "фото, яке ви надсилаєте для розбору, "
         "і матеріал уроку, з якого збираються картки "
         "(лише якщо функцію увімкнено);\n"
-        "• Google Translate і MyMemory (translated.net) — запасний переклад;\n"
+        + (
+            "• ElevenLabs — голосове, яке ви надсилаєте в «Говорінні», щоб отримати текст. "
+            "Щойно текст готовий, бот видаляє розшифровку в ElevenLabs;\n"
+            if speaking
+            else ""
+        )
+        + "• Google Translate і MyMemory (translated.net) — запасний переклад;\n"
         "• Google TTS — лише коли ви натискаєте 🔊.\n\n"
         "<b>Що зберігається:</b>\n"
         "• вибраний напрям перекладу;\n"
-        "• для /check і /letter — лише виправлені фрагменти (було / стало / пояснення) "
+        f"• для /check і /letter{', а також /speak' if speaking else ''} — лише виправлені фрагменти "
+        "(було / стало / пояснення) "
         "і ваша оцінка кнопками;\n"
         "• «Мої слова» і «Мої помилки»: слово або фрагмент помилки та відповідь;\n"
         "• результати тренувань: лише «вірно» чи «ні» і код питання (не саме слово);\n"
         "• дні, коли ви тренувалися (для тижневої цілі), і години нагадувань, якщо ви їх увімкнули;\n"
         "• якщо ви натиснули «🐞 Помилка» під відповіддю — ваш запит, відповідь бота "
-        "і ваш коментар, щоб розібрати помилку (для фото — лише відповідь, без зображення);\n"
+        "і ваш коментар, щоб розібрати помилку (для фото — лише відповідь, без зображення"
+        f"{'; для голосового — початок розшифровки, без запису' if speaking else ''});\n"
         "• номери карток останньої партії в колоді уроків, без тексту уроку;\n"
         f"• повний текст повідомлення: {raw};\n"
         "• журнал дій для покращення бота: яка функція, джерело, час відповіді, оцінки — "
@@ -124,7 +144,7 @@ async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "• щоденна копія всіх цих даних на тому самому сервері, 7 днів "
         "(/delete_my_data стирає ваші дані і з копій).\n\n"
         "<b>Що НЕ зберігається:</b> ім'я, username, історія повідомлень, "
-        "фото і підписи до них.\n\n"
+        f"фото і підписи до них{', голосові' if speaking else ''}.\n\n"
         f"<b>Строк зберігання:</b> {svc.settings.retention_days} днів, потім автоматичне видалення. "
         "Слова, які ви тренуєте, лишаються, доки ви ними користуєтесь. "
         "Результати тренувань видаляються разом із рештою даних.\n"
@@ -134,6 +154,7 @@ async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def cmd_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    speech = "• ElevenLabs — розпізнавання голосових у «Говорінні»\n" if available(services(context)) else ""
     text = (
         f"ℹ️ <b>Солов'їна</b> (v{__version__})\n\n"
         "Telegram-помічник для російськомовних, які переходять на українську: "
@@ -142,7 +163,8 @@ async def cmd_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• Apertium rus-ukr — GPL-2.0, github.com/apertium/apertium-rus-ukr\n"
         "• Wiktionary — CC BY-SA 4.0\n"
         "• Google Translate, MyMemory — запасний переклад\n"
-        "• Anthropic Claude — перевірка тексту та пояснення слів (може помилятися)\n\n"
+        "• Anthropic Claude — перевірка тексту та пояснення слів (може помилятися)\n"
+        f"{speech}\n"
         f"Код: {PROJECT_URL} (GPL-2.0-or-later)\n"
         "Це навчальний інструмент, а не заміна викладачу чи перекладачу."
     )

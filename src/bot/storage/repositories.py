@@ -554,7 +554,7 @@ class BugReportsRepository:
     deletes the report.
     """
 
-    FEATURES = frozenset({"translate", "say", "explain", "photo", "check", "letter"})
+    FEATURES = frozenset({"translate", "say", "explain", "photo", "check", "letter", "speaking"})
     STATUSES = frozenset({"open", "done"})
     TEXT_LIMIT = 4000
     COMMENT_LIMIT = 1000
@@ -664,6 +664,7 @@ class MetricsRepository:
         "provider_error.",
         "feedback.",
         "llm.calls",
+        "speech.",
         "tts.",
         "rate_limited",
     )
@@ -685,6 +686,13 @@ class MetricsRepository:
             "SELECT count FROM metrics_daily WHERE day = ? AND name = ?", (day or today(), name)
         )
         return rows[0]["count"] if rows else 0
+
+    def total(self, name: str, day: str | None = None) -> int:
+        """The sum of a counter that adds up amounts (milliseconds, seconds of speech)."""
+        rows = self.db.query(
+            "SELECT total_ms FROM metrics_daily WHERE day = ? AND name = ?", (day or today(), name)
+        )
+        return rows[0]["total_ms"] if rows else 0
 
     def summary(self, days: int = 7) -> list[dict]:
         since = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=days - 1)).isoformat()
@@ -788,6 +796,7 @@ class AnalyticsRepository:
             "photo",
             "check",
             "letter",
+            "speaking",
             "listen",
             "exam",
             "feedback",

@@ -39,6 +39,7 @@ FEATURE_LABELS = {
     "photo": "фото",
     "check": "перевірка /check",
     "letter": "письмо B2",
+    "speaking": "говоріння B2",
 }
 
 PROMPT = (

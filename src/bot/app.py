@@ -18,7 +18,8 @@ from bot.providers.mymemory import MyMemoryProvider
 from bot.providers.wiktionary import WiktionaryProvider
 from bot.services.correction import CorrectionService
 from bot.services.dictionary import Dictionary
-from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter
+from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter, SpeechBudget
+from bot.services.speaking import SpeakingService
 from bot.services.translation import TranslationService
 from bot.services.tts import TtsService
 from bot.storage.backup import apply_pending_restore, make_copy
@@ -71,6 +72,7 @@ class Services:
     dictionary: Dictionary
     translation: TranslationService
     correction: CorrectionService
+    speaking: SpeakingService
     tts: TtsService
     user_settings: SettingsRepository
     saved_words: SavedWordsRepository
@@ -109,7 +111,9 @@ def _deck_editor(settings: Settings, db: Database):
     )
 
 
-def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None, google=None) -> Services:
+def build_services(
+    settings: Settings, llm=None, wiktionary=None, mymemory=None, google=None, recognizer=None
+) -> Services:
     apply_pending_restore(settings.database_path, date.today())
     db = Database(settings.database_path)
     metrics = MetricsRepository(db)
@@ -125,6 +129,11 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
 
         client = client or make_client(settings.http_timeout_seconds)
         google = GoogleTranslateProvider(client, settings.google_translate_api_key)
+    if recognizer is None and settings.elevenlabs_api_key:
+        from bot.providers.elevenlabs import ElevenLabsProvider
+
+        client = client or make_client(settings.http_timeout_seconds)
+        recognizer = ElevenLabsProvider(client, settings.elevenlabs_api_key, settings.elevenlabs_model)
     if llm is None and settings.llm_enabled:
         from bot.providers.anthropic import AnthropicProvider
 
@@ -137,10 +146,11 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
         else None
     )
     logger.info(
-        "dictionary: %d headwords; model features: %s; google translate: %s",
+        "dictionary: %d headwords; model features: %s; google translate: %s; speech: %s",
         len(dictionary),
         "on" if llm is not None else "off (no ANTHROPIC_API_KEY)",
         "on" if google is not None else "off (no GOOGLE_TRANSLATE_API_KEY)",
+        "on" if recognizer is not None else "off (no ELEVENLABS_API_KEY)",
     )
     return Services(
         settings=settings,
@@ -148,6 +158,13 @@ def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None,
         dictionary=dictionary,
         translation=TranslationService(dictionary, wiktionary, mymemory, llm, budget, metrics, google),
         correction=CorrectionService(llm, budget, corrections, metrics, settings.store_raw_text),
+        speaking=SpeakingService(
+            recognizer,
+            SpeechBudget(
+                metrics, settings.speech_daily_minutes * 60, settings.speech_user_daily_minutes * 60
+            ),
+            metrics,
+        ),
         tts=TtsService(settings.max_tts_length),
         user_settings=SettingsRepository(db),
         saved_words=SavedWordsRepository(db),
@@ -221,6 +238,8 @@ def build_application(settings: Settings, services: Services | None = None) -> A
             task = app.bot_data.get(name)
             if task:
                 task.cancel()
+        for task in app.bot_data.get("speaking_timers", {}).values():
+            task.cancel()
         if services.http_client is not None:
             await services.http_client.aclose()
         services.db.close()
@@ -239,12 +258,12 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
 
 # The command menu of a private chat. /tr is not here: a plain message is
-# translated anyway. /letter and /listen open parts of /exam, /topics both kinds
+# translated anyway. /letter, /speak and /listen open parts of /exam, /topics both kinds
 # of practice: they work, but the menu stays short.
 COMMANDS = [
     ("words", "Слова: тренування за темами"),
     ("grammar", "Граматика: правила і вправи"),
-    ("exam", "Іспит B2: письмо, подкасти, слова"),
+    ("exam", "Підготовка до іспиту B2"),
     ("check", "Перевір мене: перевірка тексту"),
     ("explain", "Пояснити слово українською"),
     ("remember", "Запам'ятати слово"),

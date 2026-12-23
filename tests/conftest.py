@@ -130,11 +130,33 @@ class FakeLLM:
             raise ProviderError("anthropic", "APIError")
         return self.letters.pop(0)
 
+    async def review_speech(self, prompt, careful=True):
+        self.calls.append("speech-careful" if careful else "speech")
+        self.seen_speech = prompt
+        if self.fail or not self.letters:
+            raise ProviderError("anthropic", "APIError")
+        return self.letters.pop(0)
+
     async def check(self, text):
         self.calls.append("check")
         if self.fail:
             raise ProviderError("anthropic", "APIError")
         return self._check
+
+
+class FakeRecognizer:
+    """Speech to text: the same words for every recording."""
+
+    def __init__(self, text="", times=()):
+        self.text, self.times = text, list(times)
+        self.fail = False
+        self.heard: list[bytes] = []
+
+    async def transcribe(self, audio):
+        self.heard.append(audio)
+        if self.fail:
+            raise ProviderError("elevenlabs", "HTTP 500")
+        return self.text, self.times
 
 
 def make_settings(**overrides) -> Settings:
@@ -145,13 +167,14 @@ def make_settings(**overrides) -> Settings:
 
 @pytest.fixture
 def make_services():
-    def _make(llm=None, wiktionary=None, mymemory=None, google=None, **settings):
+    def _make(llm=None, wiktionary=None, mymemory=None, google=None, recognizer=None, **settings):
         return build_services(
             make_settings(**settings),
             llm=llm,
             wiktionary=wiktionary or FakeWiktionary(),
             mymemory=mymemory or FakeMyMemory(),
             google=google,
+            recognizer=recognizer,
         )
 
     return _make
@@ -186,6 +209,7 @@ class FakeStatus:
 
     async def edit_text(self, text, **kwargs):
         self.parent.edited.append(text)
+        self.parent.edited_markup = kwargs.get("reply_markup")
 
     async def delete(self):
         self.parent.deleted = True

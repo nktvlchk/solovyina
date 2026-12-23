@@ -15,6 +15,7 @@ PATTERNS = {
     "Telegram bot token": re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"),
     "Google API key": re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     "Anthropic API key": re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"),
+    "ElevenLabs API key": re.compile(r"\bsk_[0-9a-f]{40,}"),
     "GitHub token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"),
     "OpenAI-style key": re.compile(r"\bsk-[A-Za-z0-9]{32,}"),
     "Private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

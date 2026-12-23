@@ -32,6 +32,7 @@ Service → **Variables**:
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | `your_telegram_bot_token` |
 | `ANTHROPIC_API_KEY` | `your_anthropic_api_key` (optional) |
+| `ELEVENLABS_API_KEY` | `your_elevenlabs_api_key` (optional, turns on «Говоріння») |
 | `ADMIN_IDS` | `123456789` (optional, your numeric Telegram ID) |
 | `DATABASE_PATH` | `/data/bot.sqlite3` (if you attach a volume, see below) |
 
@@ -81,7 +82,8 @@ bot token or API key is replaced with `[REDACTED]`. Do not set
 2. Put the new value into Railway **Variables** (`TELEGRAM_BOT_TOKEN`) and
    redeploy. If you also run `drip.py` as a separate service, update it there too.
 3. **Anthropic:** console.anthropic.com → API keys → delete the key, create a
-   new one, update `ANTHROPIC_API_KEY`.
+   new one, update `ANTHROPIC_API_KEY`. ElevenLabs: Developers → API keys, the same way
+   (`ELEVENLABS_API_KEY`).
 4. Removing the value from the files is not enough: it stays in git history.
    Rotate first, then clean history if needed (see the pull request notes).
 
