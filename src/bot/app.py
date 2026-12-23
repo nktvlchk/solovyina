@@ -20,6 +20,7 @@ from bot.services.correction import CorrectionService
 from bot.services.dictionary import Dictionary
 from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter, SpeechBudget
 from bot.services.speaking import SpeakingService
+from bot.services.stress import Stress
 from bot.services.translation import TranslationService
 from bot.services.tts import TtsService
 from bot.storage.backup import apply_pending_restore, make_copy
@@ -86,6 +87,7 @@ class Services:
     analytics: AnalyticsRepository | None = None
     bug_reports: BugReportsRepository | None = None
     text_cache: TextCache = field(default_factory=TextCache)
+    stress: Stress = field(default_factory=Stress.load)
     http_client: object = None
     deck: object = None
     quiz_progress: QuizProgressRepository | None = None

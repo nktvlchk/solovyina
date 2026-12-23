@@ -162,6 +162,7 @@ async def cmd_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "<b>Джерела даних:</b>\n"
         "• Apertium rus-ukr — GPL-2.0, github.com/apertium/apertium-rus-ukr\n"
         "• Wiktionary — CC BY-SA 4.0\n"
+        "• ukrainian-word-stress (MIT), за «Словниками України» УМІФ НАН України — наголоси\n"
         "• Google Translate, MyMemory — запасний переклад\n"
         "• Anthropic Claude — перевірка тексту та пояснення слів (може помилятися)\n"
         f"{speech}\n"

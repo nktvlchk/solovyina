@@ -35,6 +35,7 @@ from bot.services.speaking import (
     Task,
     next_task,
 )
+from bot.services.stress import Stress
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,10 @@ LEGEND = (
     "Оцінює мовна модель за розшифровкою. "
     "Вона може помилятися, а програма розпізнавання інколи сама виправляє мовця. "
     "На іспиті оцінюють люди."
+)
+STRESSED = (
+    "<i>Прочитайте вголос, наголоси вже стоять. Вони зі словника: де можливі два або слова там немає, "
+    "позначки не буде.</i>\n"
 )
 OFF = "🎙 Голосові зараз не розпізнаю. Напишіть, будь ласка, текстом."
 NO_TASK = "🎙 Голосові розпізнаю лише в «Говорінні»: спершу оберіть тему."
@@ -367,7 +372,7 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE, job: dict) ->
     )
     await status.delete()
     await reply_html(message, format_review(task, speech, review))
-    *before, last = format_fixes(review)
+    *before, last = format_fixes(review, svc.stress)
     for text in before:
         await reply_html(message, text)
     await reply_html(message, last, reply_markup=_review_keyboard(update, svc, task, speech, review))
@@ -440,10 +445,16 @@ def format_review(task: Task, speech: Speech, review: SpeechReview) -> str:
     return "\n".join(lines)
 
 
-def format_fixes(review: SpeechReview) -> list[str]:
-    fixes = review.check.corrections
+def _to_read_aloud(title: str, text: str, stress: Stress) -> list[str]:
+    first, *rest = _quotes(stress.mark(text))
+    return [f"✍️ <b>{title}</b>\n{STRESSED if stress.enabled else ''}{first}", *rest]
+
+
+def format_fixes(review: SpeechReview, stress: Stress) -> list[str]:
+    fixes, text = review.check.corrections, review.check.corrected_text
     if not fixes:
-        return ["✅ <b>Помилок не знайдено.</b>"]
+        found = "✅ <b>Помилок не знайдено.</b>"
+        return [*_to_read_aloud("Ваш текст", text, stress), found] if stress.enabled else [found]
     lines = ["<b>Головні виправлення</b>"]
     for index, fix in enumerate(fixes, 1):
         kind = TYPE_LABELS.get(fix.type.value, fix.type.value)
@@ -453,5 +464,4 @@ def format_fixes(review: SpeechReview) -> list[str]:
             f"{index}. <s>{esc_line(fix.original)}</s> → <b>{esc_line(fix.replacement)}</b> · <i>{kind}</i>",
             esc_line(fix.explanation),
         ]
-    first, *rest = _quotes(review.check.corrected_text)
-    return [f"✍️ <b>Як це звучало б без помилок</b>\n{first}", *rest, "\n".join(lines)]
+    return [*_to_read_aloud("Як це звучало б без помилок", text, stress), "\n".join(lines)]
