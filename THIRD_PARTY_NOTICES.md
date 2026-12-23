@@ -101,6 +101,7 @@ synthetic example cards.
 |---|---|
 | python-telegram-bot | LGPL-3.0 |
 | gTTS | MIT |
+| marisa-trie | MIT; the bundled marisa-trie C++ library is BSD-2-Clause or LGPL-2.1-or-later |
 | httpx | BSD-3-Clause |
 | python-dotenv | BSD-3-Clause |
 | anthropic | MIT |
