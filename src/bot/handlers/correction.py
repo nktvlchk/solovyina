@@ -13,7 +13,7 @@ from bot.services.correction import CheckUnavailable
 TYPE_LABELS = {
     "spelling": "орфографія",
     "grammar": "граматика",
-    "calque": "калька з російської",
+    "calque": "дослівно з російської",
     "punctuation": "пунктуація",
     "vocabulary": "слововживання",
     "style": "стиль",

@@ -28,6 +28,7 @@ from bot.services.speaking import (
     parse_speech_review,
     speech_prompt,
     tasks_of,
+    tidy,
 )
 from tests.conftest import FakeLLM, FakeRecognizer, make_context, make_update
 
@@ -102,6 +103,28 @@ def test_long_pauses_are_counted_between_words():
     assert long_pauses([]) == 0
 
 
+@pytest.mark.parametrize(
+    ("heard", "text", "fillers"),
+    [
+        ("Привіт! Е-е-е, ну що, яяя працюююю, е-е-е, керівником.", "Привіт! ну що, я працюю, керівником.", 2),
+        ("і миии влаштували в цьо-- цьому році стільки-тооо", "і ми влаштували в цьому році стільки-то", 0),
+        ("Ііі, е-е-м, я керуююю, м-м.", "І, я керую.", 2),
+        ("це т-- дуже цікаво, ем, все", "це дуже цікаво, все", 1),
+        ("Ааа, хм. Мама — і ми, а не ум; 5 мм, він у Києві.", "Мама — і ми, а не ум; 5 мм, він у Києві.", 2),
+    ],
+)
+def test_fillers_and_broken_words_are_taken_out(heard, text, fillers):
+    assert tidy(heard) == (text, fillers)
+
+
+def test_words_are_counted_without_fillers():
+    speech = Speech.of("Я, е-е, працюю, м-м, вдома", 60, 0)
+    assert (speech.words, speech.fillers, speech.heard) == (3, 2, "Я, е-е, працюю, м-м, вдома")
+    assert "<fillers>2</fillers>" in speech_prompt(WORK, speech)
+    review = parse_speech_review(answer(corrections=[]), WORK, speech)
+    assert "«Е-е» та «м-м»: 2" in sh.format_review(WORK, speech, review)
+
+
 @pytest.mark.parametrize(("seconds", "best"), [(200, "A"), (135, "A"), (134, "B"), (90, "B"), (89, "C")])
 def test_a_short_talk_cannot_get_the_best_grade(seconds, best):
     assert length_grade(PARTS["2"], seconds) == best
@@ -122,6 +145,7 @@ def test_only_what_can_be_heard_is_corrected():
         fix("в 7 годин", "в сім годин", "spelling"),  # digits come from the recogniser
         fix("зв'язку", "зв’язку"),  # another apostrophe
         fix("На мою думку", "на мою думку"),
+        fix("гуляють", "гуляююють"),  # drawn out
         fix("приймає участь", "бере участь", "calque"),
         fix("цього немає в тексті", "і це теж"),
     ]
@@ -204,10 +228,12 @@ async def choose(ctx, task=OPINION):
 async def test_a_voice_message_becomes_a_transcript_a_review_and_corrections(ready):
     await choose(ready.ctx)
     ready.llm.letters = [answer()]
+    ready.recognizer.text = TALK.replace("у грі", "у, е-е, грі")
     update = voice()
     await sh.on_voice(update, ready.ctx)
     sent = [message["text"] for message in update.effective_message.sent]
     assert sent[1].startswith("📝 <b>Що я почув</b>\n<blockquote expandable>На мою думку")
+    assert "е-е" in sent[1] and "е-е" not in ready.llm.seen_speech.split("<transcript>")[1]
     assert "1. Завдання: B" in sent[3] and "довгих пауз: 1" in sent[3]
     assert "бере участь" in sent[4] and "приймає участь" in sent[5]
     assert labels(update.effective_message.sent[-1]["reply_markup"]) == [

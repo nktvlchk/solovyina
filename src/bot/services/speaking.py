@@ -200,11 +200,51 @@ def next_task(part_id: str, rng, seen: str = "") -> Task:
 # --------------------------------------------------------------- recognition
 
 
+# «е-е», «м-м-м», «ааа», «ем»: one vowel or a hum, not a word («мм» may be millimetres).
+_FILLER = re.compile(
+    r"([еэаио])(?:-?\1)+(?:-?м)*|у(?:-у)+|у{3,}|м(?:-м)+|м{3,}|[еэа]-?м+|[гх]м+", re.IGNORECASE
+)
+_CUT_OFF = re.compile(r"\w-{2,}\W*$|\w–\W*$")
+_EDGES = re.compile(r"^\W+|\W+$")
+# «яяя» is «я», «керуююю» is «керую», but «працюююю» is «працюю».
+_DRAWLS = (
+    (re.compile(r"([аеєиіїоуя])\1{2,}", re.IGNORECASE), r"\1"),
+    (re.compile(r"([аеєиіїоуя])ю{3,}", re.IGNORECASE), r"\1ю"),
+    (re.compile(r"ю{3,}"), "юю"),
+)
+
+
+def tidy(transcript: str) -> tuple[str, int]:
+    """The transcript without fillers, drawn-out sounds and words cut off in the
+    middle, and the number of fillers: a quoted mistake should not read «довів,
+    е-е-е, клієнту»."""
+    kept: list[str] = []
+    fillers = 0
+    for token in transcript.split():
+        filler = bool(_FILLER.fullmatch(_EDGES.sub("", token)))
+        fillers += filler
+        if not filler and not _CUT_OFF.search(token):
+            kept.append(token)
+        elif kept and token[-1] in ".!?…" and kept[-1][-1] not in ".!?…":
+            kept[-1] = kept[-1].rstrip(",;:") + token[-1]  # the sentence still ends here
+    text = " ".join(kept)
+    for drawl, usual in _DRAWLS:
+        text = drawl.sub(usual, text)
+    return text, fillers
+
+
 @dataclass(frozen=True)
 class Speech:
     text: str
     seconds: int
     pauses: int = 0  # LONG_PAUSE_SECONDS or longer, between words
+    fillers: int = 0
+    heard: str = ""  # word for word, as the recogniser wrote it
+
+    @classmethod
+    def of(cls, transcript: str, seconds: int, pauses: int) -> Speech:
+        text, fillers = tidy(transcript)
+        return cls(text, seconds, pauses, fillers, " ".join(transcript.split()))
 
     @property
     def words(self) -> int:
@@ -254,10 +294,10 @@ class SpeakingService:
             raise SpeechUnavailable("provider") from None
         self.budget.spend(user_id, seconds)
         self.metrics.incr("source.speech", int((time.monotonic() - started) * 1000))
-        text = " ".join(text.split())
-        if count_words(text) < MIN_WORDS:
+        speech = Speech.of(text, seconds, long_pauses(times))
+        if speech.words < MIN_WORDS:
             raise SpeechUnavailable("empty")
-        return Speech(text, seconds, long_pauses(times))
+        return speech
 
 
 # ------------------------------------------------------------------- review
@@ -283,7 +323,7 @@ def speech_prompt(task: Task, speech: Speech) -> str:
         f"<expected_seconds>{task.part.minutes * 60}</expected_seconds>\n"
         f"<seconds>{speech.seconds}</seconds>\n<words>{speech.words}</words>\n"
         f"<words_per_minute>{speech.pace}</words_per_minute>\n"
-        f"<long_pauses>{speech.pauses}</long_pauses>\n"
+        f"<long_pauses>{speech.pauses}</long_pauses>\n<fillers>{speech.fillers}</fillers>\n"
         f"<transcript>\n{speech.text}\n</transcript>"
     )
 
@@ -305,8 +345,13 @@ _LETTERS = {"A": "A", "B": "B", "А": "A", "Б": "B", "В": "B"}
 _APOSTROPHES = re.compile(r"[’ʼ`´′]")
 
 
+_DRAWN_OUT = re.compile(r"(\w)\1+")
+
+
 def _as_heard(text: str) -> str:
-    return " ".join(_SILENT.sub(" ", _APOSTROPHES.sub("'", text)).lower().split())
+    """Two texts that sound the same become equal: «яяя» is «я»."""
+    plain = _SILENT.sub(" ", _APOSTROPHES.sub("'", text)).lower()
+    return " ".join(_DRAWN_OUT.sub(r"\1", plain).split())
 
 
 def parse_speech_review(raw: str, task: Task, speech: Speech) -> SpeechReview:

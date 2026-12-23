@@ -322,7 +322,7 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE, job: dict) ->
         await status.edit_text(text, reply_markup=markup)
 
     if "text" in job:
-        speech = Speech(job["text"], job["seconds"], job["pauses"])
+        speech = Speech.of(job["text"], job["seconds"], job["pauses"])
     else:
         try:
             tg_file = await context.bot.get_file(job["file"])
@@ -337,11 +337,11 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE, job: dict) ->
         except SpeechUnavailable as exc:
             await fail(FAILED.get(exc.reason, OFF), exc.reason, retry=exc.reason == "provider")
             return
-        for chunk in _transcript(speech.text):
+        for chunk in _transcript(speech.heard):
             await reply_html(message, chunk)
         await status.delete()
         status = await message.reply_text("⏳ Оцінюю…")
-        job = {**job, "text": speech.text, "pauses": speech.pauses}
+        job = {**job, "text": speech.heard, "pauses": speech.pauses}
 
     try:
         async with svc.concurrency():
@@ -415,7 +415,9 @@ def _length_line(part: Part, speech: Speech) -> str:
     enough = "✅" if speech.seconds >= part.minutes * 60 * 0.75 else "⚠️"
     line = f"{enough} {_clock(speech.seconds)}, на іспиті приблизно {part.minutes}:00"
     line += f"\nСлів: {speech.words}, темп: {speech.pace} за хвилину"
-    return line + (f", довгих пауз: {speech.pauses}" if speech.pauses else "")
+    if speech.pauses:
+        line += f", довгих пауз: {speech.pauses}"
+    return line + (f"\n«Е-е» та «м-м»: {speech.fillers}" if speech.fillers else "")
 
 
 def format_review(task: Task, speech: Speech, review: SpeechReview) -> str:
