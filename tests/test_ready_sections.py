@@ -18,6 +18,7 @@ from bot.services.topics import (
     Scope,
     VocabItem,
     extract_items,
+    extract_rules,
     make_question,
     part_of_speech,
     subtopics,
@@ -295,3 +296,20 @@ def test_a_tiny_rule_topic_moves_only_where_its_section_exists():
     items = extract_items([rule, SimpleNamespace(id="T1", text=section)])
     assert {item.path for item in items} == {("прикметники", "ступені")}
     assert items[0].key == alone[0].key  # the progress stays
+
+
+def test_an_old_rule_that_a_section_repeats_is_not_shown_to_read_but_is_still_asked():
+    def rule(name, title):
+        text = f"🧠 {title}\n\nПояснення.\n\n❌ бачу брат {name}\n✅ бачу брата {name}\n\n#правило #відмінки"
+        return SimpleNamespace(id=name, text=text)
+
+    cards = [rule("R48", "Знахідний: істота чи предмет"), rule("R45", "Дієслово керує родовим")]
+    # Without the section the short card is the only place to read the rule.
+    assert [item.card for item in extract_rules(cards)] == ["R48", "R45"]
+    before = {item.key for item in extract_items(cards)}
+
+    cards.append(SimpleNamespace(id="T1", text=SECTION))
+    shown = extract_rules(cards)
+    assert [item.card for item in shown if not item.parts] == ["R45"]
+    assert any(item.parts for item in shown)
+    assert before <= {item.key for item in extract_items(cards)}  # practice and progress stay
