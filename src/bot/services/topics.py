@@ -144,6 +144,20 @@ RULE_HOME = {
 }
 
 
+# Old short rule cards of the class deck that say nothing its full sections do
+# not say. 📖 Правила skips them when the topic has a section. They stay in the
+# deck, because the class chat still gets them by their place in the queue, and
+# their example pairs are still asked.
+REPEATED_RULES = frozenset(
+    f"R{number:02}"
+    for number in (
+        *(9, 11, 12, 14, 15, 17, 18, 20, 28, 29, 30, 31, 32, 33, 35, 37, 38, 41, 42, 47, 48),
+        *(51, 52, 53, 56, 57, 59, 64, 65, 67, 68, 69, 70, 71, 73, 74, 76, 77, 79, 80, 82, 83),
+        *(85, 88, 89, 90, 93, 94, 95, 97, 98, 99, 106, 111, 112, 116, 117, 118),
+    )
+)
+
+
 def topic_name(tag: str) -> str:
     """The topic a hashtag is shown under."""
     tag = tag.replace("’", "'").replace("ʼ", "'")
@@ -234,6 +248,7 @@ class RuleItem:
     exercises: int = 0
     sub: str = ""  # its subtopic: «наказовий_спосіб» inside «дієслова»
     full: str = ""  # a short card as written, with every ✅ and ❌ line, to read in 📖
+    card: str = ""  # its id in the class deck: R14
 
     @property
     def section(self) -> str:
@@ -386,8 +401,11 @@ def _rule(text: str, topic: str) -> RuleItem | None:
 
 
 def extract_rules(cards) -> list[RuleItem]:
-    """Every rule of the deck to read, also those without an example pair."""
-    return [item for item in _extract(cards) if isinstance(item, RuleItem)]
+    """Every rule of the deck to read, also those without an example pair, but
+    not the old short ones that a full section of the same topic repeats."""
+    rules = [item for item in _extract(cards) if isinstance(item, RuleItem)]
+    full = {rule.path[:1] for rule in rules if rule.parts}
+    return [rule for rule in rules if rule.card not in REPEATED_RULES or rule.path[:1] not in full]
 
 
 def extract_items(cards) -> list[Item]:
@@ -454,7 +472,7 @@ def _extract(cards) -> list[Item]:
         rule = _rule(text, topic)
         if rule is not None:
             found.pop(rule.key, None)
-            found[rule.key] = rule
+            found[rule.key] = replace(rule, card=str(card.id))
     known = {item.tags[:2] for item in found.values() if isinstance(item, ExerciseItem) and item.sub}
     homes = {item.topic for item in found.values() if isinstance(item, ExerciseItem)}
     return [
