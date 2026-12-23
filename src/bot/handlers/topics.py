@@ -30,6 +30,7 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
+from bot.handlers import listening
 from bot.handlers.util import command_text, has_real_user, is_private, reply_html, services, track, user_id
 from bot.services import grammar
 from bot.services.deck import DeckError, load_cards
@@ -264,7 +265,8 @@ async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit:
     found = await shelf(update, context)
     track(update, context, "topics", detail=None if found.items else "empty")
     if not found.items and not found.rules:
-        await _show(update, _DECK_FAILED if found.failed else _WELCOME, edit=edit)
+        markup = InlineKeyboardMarkup([[listening.open_button()]])
+        await _show(update, _DECK_FAILED if found.failed else _WELCOME, markup=markup, edit=edit)
         return
     stats = svc.quiz_progress.stats(uid)
     everything = [*found.items, *found.rules]
@@ -276,6 +278,7 @@ async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit:
     rows = [[_button(_counted(scope, found.items, stats), f"tq:o:{scope.id}")] for scope in sections]
     if len(sections) > 1:
         rows.append([_button(_short(Scope()), f"tq:p:{Scope().id}")])
+    rows.append([listening.open_button()])
     lines = ["📚 <b>Теми</b>", ""]
     if is_returning(svc.activity.last_day(uid), _today(svc)):
         lines += ["👋 З поверненням! Почнемо з легкого.", ""]

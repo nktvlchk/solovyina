@@ -22,6 +22,7 @@ EVENT_LABELS = {
     "photo": "фото",
     "check": "перевірка /check",
     "letter": "письмо B2",
+    "listen": "Слухати",
     "feedback": "оцінка виправлення",
     "tts": "озвучка",
     "mistakes": "Мої помилки",

@@ -58,6 +58,7 @@ The keyboard has four buttons: Теми, Перевір мене, Поясни �
 | `/check` | explanations in Ukrainian only |
 | "Перевір мене" (`/check`) | model returns validated JSON: max 3 corrections, error vs style, "no errors" allowed |
 | B2 writing (`/letter`, «🎓 Письмо B2» under "Перевір мене") | A task in the format of the telc B2 writing test: a formal e-mail (80+ words), a post with an opinion (150+) or a short message (30+). The tasks are our own, nothing is copied from telc. The model grades the text A–D by the three criteria of the test and gives up to 8 corrections; the bot itself counts the words, limits the first grade by the points covered and derives the second one from its five parts. No points are shown: the practice test does not say how letters turn into points. A message too short to be the text is translated as usual while the task waits (up to 6 hours, in memory). The errors go to «Мої помилки» with one tap. Not compared with grades of real examiners |
+| Listening (`/listen`, «🎧 Слухати» in 📚 Теми) | Podcast episodes in slow Ukrainian by topic: title, the level given by the author, length and a link. Open to everyone. Only links: the audio and the transcripts are not copied. No questions about the episodes yet |
 | Feedback per correction | stored with model name and prompt version, re-voting allowed, no duplicates |
 | "Мої помилки" (`/mistakes`) | corrections you confirmed as errors |
 | Own topics («Мої слова», «Мої помилки») | Words saved with 📌 or `/remember` and corrections confirmed as errors, practised in 📚 Теми by anyone. A word is asked from either side; while the list is short, wrong options come from a small built-in list of everyday pairs. Words are mixed with words and phrases with phrases. Other users never see them |
@@ -75,7 +76,7 @@ The keyboard has four buttons: Теми, Перевір мене, Поясни �
 | "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days |
 
-Commands: `/topics`, `/check`, `/letter`, `/explain`, `/remember`, `/mistakes`, `/progress`,
+Commands: `/topics`, `/check`, `/letter`, `/listen`, `/explain`, `/remember`, `/mistakes`, `/progress`,
 `/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
 `/stats`, `/bugs`, `/export_bugs` (admin).
 `/review` and `/practice` were removed: they, and the buttons of the old keyboard,

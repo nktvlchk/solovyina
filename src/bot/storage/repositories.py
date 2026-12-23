@@ -788,6 +788,7 @@ class AnalyticsRepository:
             "photo",
             "check",
             "letter",
+            "listen",
             "feedback",
             "tts",
             "mistakes",

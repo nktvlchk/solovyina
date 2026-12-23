@@ -21,6 +21,7 @@ from bot.handlers import (
     feedback,
     ingest,
     letters,
+    listening,
     modes,
     picture,
     progress,
@@ -58,6 +59,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("direction", translation.cmd_direction, filters=PRIVATE))
     app.add_handler(CommandHandler("check", correction.cmd_check, filters=ANY_CHAT))
     app.add_handler(CommandHandler("letter", letters.cmd_letter, filters=PRIVATE))
+    app.add_handler(CommandHandler("listen", listening.cmd_listen, filters=PRIVATE))
     app.add_handler(CommandHandler("explain", modes.cmd_explain, filters=ANY_CHAT))
     app.add_handler(CommandHandler("del", admin.cmd_delete_bot_message, filters=ANY_CHAT))
     app.add_handler(CommandHandler(["tr", "translate", "say"], translation.cmd_translate, filters=ANY_CHAT))
@@ -89,6 +91,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(translation.on_tts_callback, pattern=r"^tts:"))
     app.add_handler(CallbackQueryHandler(feedback.on_feedback_callback, pattern=r"^fb:"))
     app.add_handler(CallbackQueryHandler(letters.on_letter_callback, pattern=r"^lt:"))
+    app.add_handler(CallbackQueryHandler(listening.on_listen_callback, pattern=r"^ls:"))
     app.add_handler(CallbackQueryHandler(bugs.on_report_callback, pattern=r"^bug:"))
     app.add_handler(CallbackQueryHandler(bugs.on_prompt_callback, pattern=r"^bug[sx]:"))
     app.add_handler(CallbackQueryHandler(modes.on_moved_callback, pattern=r"^(rv|pr):"))
