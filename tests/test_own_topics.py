@@ -120,7 +120,7 @@ async def test_saved_word_is_practised_by_anyone(make_services):
     assert "Мої слова" in saved.effective_message.sent[-1]["text"]
     menu = make_update("/topics", user_id=5)
     await topics.cmd_topics(menu, ctx)
-    assert _labels(menu.effective_message.sent[-1]) == ["📌 Мої слова · 0/1"]
+    assert _labels(menu.effective_message.sent[-1]) == ["📌 Мої слова · 0/1", "🎧 Слухати"]
     svc.db.execute("UPDATE cards SET updated_at = datetime('now', '-170 days')")
     await _tap(ctx, f"tq:o:{Scope(OWN_WORDS).id}", user_id=5)
     session = ctx.user_data[topics.SESSION]

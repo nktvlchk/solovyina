@@ -304,7 +304,7 @@ async def test_topics_button_opens_the_menu_for_an_admin(make_services):
     update = make_update("📚 Теми")
     await translation.on_text(update, ctx)
     labels = _labels(update.effective_message.sent[-1]["reply_markup"])
-    assert labels == ["📚 Слова · 0/7", "🧠 Граматика · 0/1", "🔀 Усе впереміш"]
+    assert labels == ["📚 Слова · 0/7", "🧠 Граматика · 0/1", "🔀 Усе впереміш", "🎧 Слухати"]
     words = await _tap(ctx, f"tq:o:{Scope(WORDS).id}")
     labels = _labels(words.callback_query.markup)
     assert labels == ["#медицина · 0/3", "#кольори · 0/4", "🔀 Усе впереміш", "⬅️ Назад"]
@@ -466,7 +466,7 @@ async def test_a_deck_that_does_not_load_leaves_the_own_words(make_services):
     await topics.cmd_topics(update, _ctx(svc))
     sent = update.effective_message.sent[-1]
     assert "Не вдалося завантажити" in sent["text"]
-    assert _labels(sent["reply_markup"]) == ["📌 Мої слова · 0/1"]
+    assert _labels(sent["reply_markup"]) == ["📌 Мої слова · 0/1", "🎧 Слухати"]
 
 
 async def test_buttons_of_the_old_menu_open_the_new_one(make_services):
