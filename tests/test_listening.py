@@ -1,4 +1,4 @@
-"""🎧 Слухати: the catalogue is well formed, the menu opens, a topic gives links."""
+"""🎙 Подкасти: the catalogue is well formed, the menu opens, a topic gives links."""
 
 import re
 
@@ -47,15 +47,15 @@ def test_pages_and_buttons_fit_telegram():
         assert len(button.callback_data.encode()) <= 64
 
 
-async def test_command_shows_the_topics(make_services):
-    update = make_update("/listen")
-    await ls.cmd_listen(update, make_context(make_services()))
-    sent = update.effective_message.sent[-1]
-    assert "Слухати" in sent["text"]
-    labels = [button.text for button in _buttons(sent["reply_markup"])]
+async def test_the_menu_shows_the_topics(make_services):
+    update = make_update(callback="ls:m")
+    await ls.on_listen_callback(update, make_context(make_services()))
+    query = update.callback_query
+    assert "Подкасти" in query.edited_text[-1]
+    labels = [button.text for button in _buttons(query.markup)]
     assert f"Робота · {len(TOPICS['work'].episodes)}" in labels
     assert labels[-1] == "⬅️ Назад"
-    assert _buttons(sent["reply_markup"])[-1].callback_data == "ex:m"
+    assert _buttons(query.markup)[-1].callback_data == "hr:m"
 
 
 async def test_a_topic_lists_links_with_level_and_length(make_services):
@@ -79,7 +79,7 @@ async def test_back_and_a_topic_that_is_gone_show_the_menu(make_services):
 async def test_use_is_counted_without_the_topic(make_services):
     svc = make_services()
     ctx = make_context(svc)
-    await ls.cmd_listen(make_update("/listen"), ctx)
+    await ls.on_listen_callback(make_update(callback="ls:m"), ctx)
     await ls.on_listen_callback(make_update(callback="ls:t:work"), ctx)
     rows = [row for row in svc.analytics.export_rows() if row["event"] == "listen"]
     assert [row["detail"] for row in rows] == [None, None]

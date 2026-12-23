@@ -1,6 +1,6 @@
 """🎓 Іспит B2: writing and listening for everyone, the words for the class."""
 
-from bot.handlers import exam, topics
+from bot.handlers import exam, hearing, topics
 from bot.handlers import listening as ls
 from bot.services.topics import WORDS, Scope
 from tests.conftest import FakeLLM, make_context, make_update
@@ -59,7 +59,7 @@ async def test_everyone_gets_writing_and_listening(make_services):
     sent = update.effective_message.sent[-1]
     assert _buttons(sent["reply_markup"]) == [
         ("📰 Читання", "rd:m"),
-        ("🎧 Слухати", "ls:m"),
+        ("🎧 Аудіювання", "hr:m"),
         ("✉️ Письмо", "lt:m"),
     ]
     assert "Слова для іспиту" not in sent["text"]
@@ -69,7 +69,7 @@ async def test_no_writing_without_the_model(make_services):
     update = make_update("/exam", user_id=9)
     await exam.cmd_exam(update, make_context(make_services()))
     sent = update.effective_message.sent[-1]
-    assert _buttons(sent["reply_markup"]) == [("📰 Читання", "rd:m"), ("🎧 Слухати", "ls:m")]
+    assert _buttons(sent["reply_markup"]) == [("📰 Читання", "rd:m"), ("🎧 Аудіювання", "hr:m")]
     assert "Письмо" not in sent["text"]
 
 
@@ -102,7 +102,9 @@ async def test_listening_goes_back_to_the_exam(make_services):
     ctx = make_context(make_services())
     menu = make_update(callback="ls:m")
     await ls.on_listen_callback(menu, ctx)
-    back = menu.callback_query.markup.inline_keyboard[-1][0].callback_data
+    part = make_update(callback=menu.callback_query.markup.inline_keyboard[-1][0].callback_data)
+    await hearing.on_hearing_callback(part, ctx)
+    back = part.callback_query.markup.inline_keyboard[-1][0].callback_data
     page = make_update(callback=back)
     await exam.on_exam_callback(page, ctx)
     assert page.callback_query.edited_text[-1].startswith("🎓 <b>Іспит B2</b>")

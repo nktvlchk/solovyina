@@ -91,7 +91,7 @@ synthetic example cards.
 | Wiktionary (ru.wiktionary.org, MediaWiki API) | stress, definitions, examples | Text: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and GFDL. Content shown to users is attributed to Wiktionary. [Terms of Use](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) |
 | MyMemory (api.mymemory.translated.net) | phrase translation | [Terms](https://mymemory.translated.net/doc/spec.php), free anonymous quota per day |
 | Google Cloud Translation API (optional, official) | fallback translation | [Terms](https://cloud.google.com/terms) |
-| Google Text-to-Speech (unofficial endpoint, via `gTTS`) | audio for a phrase on demand | Not an official API |
+| Google Text-to-Speech (unofficial endpoint, via `gTTS`) | audio for a phrase on demand, the recordings of the listening tasks | Not an official API |
 | Anthropic API (optional) | text checking, natural phrasing | [Anthropic Commercial Terms](https://www.anthropic.com/legal/commercial-terms) |
 | Telegram Bot API | messaging | [Telegram Bot Terms](https://telegram.org/tos/bots) |
 
@@ -102,6 +102,7 @@ synthetic example cards.
 | python-telegram-bot | LGPL-3.0 |
 | gTTS | MIT |
 | marisa-trie | MIT; the bundled marisa-trie C++ library is BSD-2-Clause or LGPL-2.1-or-later |
+| imageio-ffmpeg | BSD-2-Clause; the package brings an [FFmpeg](https://ffmpeg.org/legal.html) program (GPL-3.0-or-later), run as a separate process |
 | httpx | BSD-3-Clause |
 | python-dotenv | BSD-3-Clause |
 | anthropic | MIT |

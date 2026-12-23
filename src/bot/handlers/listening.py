@@ -1,4 +1,4 @@
-"""🎧 Слухати: a topic, then podcast episodes with links (/listen, 🎓 Іспит B2).
+"""🎙 Подкасти: a topic, then episodes with links (in 🎧 Аудіювання).
 
 Open to everyone: the list holds nothing from the class deck.
 """
@@ -9,12 +9,12 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc_line
-from bot.handlers.util import reply_html, track
+from bot.handlers.util import track
 from bot.services.listening import SHOWS, TOPICS, Episode, Topic
 
 MENU = (
-    "🎧 <b>Слухати</b>\n\n"
-    "Подкасти повільною українською, рівні від A2 до B2. "
+    "🎙 <b>Подкасти за темами</b>\n\n"
+    "Повільною українською, рівні від A2 до B2. "
     "Оберіть тему — покажу випуски з посиланнями."
 )
 HINT = "Почули незнайоме слово? Напишіть його сюди — перекладу."
@@ -29,7 +29,7 @@ def menu_keyboard() -> InlineKeyboardMarkup:
         _button(f"{topic.title} · {len(topic.episodes)}", f"ls:t:{topic.id}") for topic in TOPICS.values()
     ]
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
+    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "hr:m")]])
 
 
 def format_episode(episode: Episode) -> str:
@@ -38,7 +38,7 @@ def format_episode(episode: Episode) -> str:
 
 
 def format_topic(topic: Topic) -> str:
-    lines = [f"🎧 <b>{esc_line(topic.title)}</b>"]
+    lines = [f"🎙 <b>{esc_line(topic.title)}</b>"]
     for show in SHOWS:
         episodes = [episode for episode in topic.episodes if episode.show is show]
         if episodes:
@@ -46,11 +46,6 @@ def format_topic(topic: Topic) -> str:
             lines += [format_episode(episode) for episode in episodes]
     lines += ["", f"<i>{HINT}</i>"]
     return "\n".join(lines)
-
-
-async def cmd_listen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    track(update, context, "listen")
-    await reply_html(update.effective_message, MENU, reply_markup=menu_keyboard())
 
 
 async def on_listen_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

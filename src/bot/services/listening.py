@@ -1,4 +1,4 @@
-"""🎧 Слухати: podcast episodes in Ukrainian by topic, as links.
+"""🎙 Подкасти: podcast episodes in Ukrainian by topic, as links.
 
 Only what a listener needs to choose is kept here: the title, the level the
 author gives, the length and the link. The audio and the transcripts belong to
