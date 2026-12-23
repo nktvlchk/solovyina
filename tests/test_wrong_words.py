@@ -133,3 +133,54 @@ def test_part_of_speech_comes_from_the_grammar_block():
     assert parse_ukrainian_section("слово", page % "adv").pos == "присл."
     assert parse_ukrainian_section("слово", page % "conj").pos == "спол."
     assert parse_ukrainian_section("слово", page % "щось").pos == ""
+
+
+class Scripted(FakeLLM):
+    """Answers from lists, and remembers the directions it was asked for."""
+
+    def __init__(self, auto, translate=()):
+        super().__init__()
+        self.autos, self.translations, self.asked = list(auto), dict(translate), []
+
+    async def translate_auto(self, text, careful=False):
+        self.asked.append("auto-careful" if careful else "auto")
+        return self.autos.pop(0)
+
+    async def translate(self, text, source, target, careful=False):
+        self.asked.append(f"{source}-{target}")
+        return self.translations.get(f"{source}-{target}", "")
+
+
+async def test_a_phrase_translated_into_itself_is_already_ukrainian(make_services):
+    # No і, ї, є, ґ in it: the model took it for Russian and gave it back unchanged,
+    # and MyMemory then "translated" it into another Ukrainian phrase.
+    llm = Scripted(
+        ['{"source": "ru", "translation": "жагучими пахощами"}'],
+        {"uk-ru": "жгучими ароматами", "ru-uk": "жагучими пахощами"},
+    )
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    result, direction = await svc.translation.translate_auto("жагучими пахощами")
+    assert (result.text, direction) == ("жгучими ароматами", Direction.UK_RU)
+    assert llm.asked == ["auto-careful", "uk-ru"]
+
+
+async def test_a_word_written_the_same_in_both_languages_is_asked_once_more_only(make_services):
+    llm = Scripted(['{"source": "ru", "translation": "парк"}'], {"uk-ru": "парк"})
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    assert await svc.translation.translate_auto("парк") is None
+    assert llm.asked == ["auto-careful", "uk-ru"]
+
+
+async def test_an_answer_in_the_wrong_language_is_asked_again_in_the_same_direction(make_services):
+    llm = Scripted(['{"source": "uk", "translation": "пекучі аромати"}'], {"uk-ru": "жгучими ароматами"})
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    result, direction = await svc.translation.translate_auto("жагучими пахощами")
+    assert (result.text, direction) == ("жгучими ароматами", Direction.UK_RU)
+
+
+async def test_an_unreadable_answer_goes_to_the_main_model(make_services):
+    llm = Scripted(["жгучими ароматами", '{"source": "uk", "translation": "жгучими ароматами"}'])
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    result, direction = await svc.translation.translate_auto("жагучими пахощами")
+    assert (result.text, direction) == ("жгучими ароматами", Direction.UK_RU)
+    assert llm.asked == ["auto-careful", "auto"]

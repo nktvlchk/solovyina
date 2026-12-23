@@ -128,6 +128,16 @@ def _plausible(out: str, text: str, direction: Direction) -> bool:
     )
 
 
+def _parse_auto(raw: str) -> tuple[Lang, str] | None:
+    """(language of the text, translation) from the model's JSON, None if unreadable."""
+    try:
+        data = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
+        source, out = Lang(str(data["source"]).lower()), str(data["translation"]).strip()
+    except (ValueError, KeyError, TypeError):
+        return None
+    return None if source is Lang.UNKNOWN else (source, out)
+
+
 class TranslationService:
     def __init__(
         self,
@@ -304,26 +314,37 @@ class TranslationService:
         if not await self.llm_budget.try_consume(user_id):
             return None
         started = time.monotonic()
+        careful = _short(text)
         try:
-            raw = await self.llm.translate_auto(text, careful=_short(text))
+            answer = _parse_auto(await self.llm.translate_auto(text, careful=careful))
+            if answer is None and careful:
+                logger.warning("auto translation: unreadable answer, asking the main model")
+                answer = _parse_auto(await self.llm.translate_auto(text))
         except ProviderError:
             self._metric("provider_error.llm")
             return None
         self._metric("source.llm", int((time.monotonic() - started) * 1000))
-        try:
-            cleaned = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
-            data = json.loads(cleaned[cleaned.find("{") : cleaned.rfind("}") + 1])
-            source = Lang(str(data["source"]).lower())
-            out = str(data["translation"]).strip()
-        except (ValueError, KeyError, TypeError):
+        if answer is None:
             self._metric("provider_error.llm_parse")
             return None
-        if source is Lang.UNKNOWN:
-            return None
+        source, out = answer
         direction = Direction.from_source(source)
-        if not _plausible(out, text, direction) or self._same_language(out, direction):
+        same = _same(out, text)
+        if not same and _plausible(out, text, direction) and not self._same_language(out, direction):
+            return TranslationResult(
+                text=out, source=Source.LLM, metadata={"model": self.llm.model}
+            ), direction
+
+        # The answer repeats the text: it is already in the language the model was
+        # translating into ("жагучими пахощами" taken for Russian). Turn around.
+        # Any other unusable answer: ask once more, with the direction spelled out.
+        if same:
+            direction = Direction.RU_UK if direction is Direction.UK_RU else Direction.UK_RU
+        logger.info("auto translation: %s, retry %s", "same text" if same else "unusable", direction.value)
+        result = await self._llm_translate(text, direction, user_id)
+        if result is None or self._same_language(result.text, direction):
             return None
-        return TranslationResult(text=out, source=Source.LLM, metadata={"model": self.llm.model}), direction
+        return result, direction
 
     # --------------------------------------------------------------- phrases
     async def translate_phrase(
