@@ -220,3 +220,42 @@ def test_an_answer_that_opens_the_sentence_is_capitalised():
     item = next(iter(extract_items([SimpleNamespace(id="T001", text=text)])))
     question = make_question(item, [item], random.Random(1))
     assert question.answer.startswith("<b>Братові</b> (або <b>Брату</b>)")
+
+
+WORDS = """📚 Кухня
+
+1. пательня — на ній смажать яєчню
+2. будь-що — усе без винятку
+
+#слова #дім
+
+---
+
+📚 Їжа
+
+1. кріп — зелена трава з тонкими листочками
+2. Пате́льня — повтор з іншого списку
+
+#слова #їжа
+"""
+
+
+async def test_a_ready_list_of_words_goes_to_the_topics_only(make_services):
+    svc, llm, memory = _services(make_services)
+    message = await _send(svc, WORDS, name="slova.md")
+    cards = load_cards(memory.text)
+    assert [card.id for card in cards] == ["R01", "T001", "T002"]  # T: never in the class chat
+    said = _said(message)
+    assert "Додав 3 слова" in said and "#дім: +2" in said and "#їжа: +1" in said and "Ще 1" in said
+    words = {item.word: item.topic for item in extract_items(cards) if isinstance(item, VocabItem)}
+    assert words == {"пательня": "дім", "будь-що": "дім", "кріп": "їжа"}
+    assert llm.calls == []
+    before = memory.text
+    again = await _send(svc, WORDS, name="slova.md")
+    assert memory.text == before and "вже є в деці" in _said(again)
+
+
+async def test_a_broken_list_of_words_changes_nothing(make_services):
+    svc, _llm, memory = _services(make_services)
+    message = await _send(svc, WORDS.replace("2. будь-що — усе", "2. будь-що усе"), name="slova.md")
+    assert memory.text == DECK and "Не можу прочитати список слів" in _said(message)

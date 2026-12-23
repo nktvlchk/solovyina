@@ -188,6 +188,12 @@ are written together, or none of them if one is not a section. A hint in
 brackets or a «why» written by hand may hold a Russian word (`(билет)`): that
 is the point of an exercise on calques. The model's own exercises may not.
 
+**Ready lists of words** go the same way: each list is a `📚 Title`, numbered
+`1. слово — пояснення` lines and `#слова #тема` last, with `---` between lists.
+Words the deck already has, in any topic, are left as they are; the rest get `T`
+ids, so they are only in 📚 Теми. A line that is not a word refuses the whole
+file, and `/deck_undo` removes what was added.
+
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
 `claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,
 tables and scans need it, and there are only a few handouts a week. A grammar

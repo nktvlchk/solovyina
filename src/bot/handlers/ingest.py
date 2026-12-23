@@ -32,7 +32,7 @@ from bot.handlers.admin import is_admin
 from bot.handlers.util import has_real_user, reply_html, services, track, user_id
 from bot.services import grammar
 from bot.services.deck import DeckError
-from bot.services.lesson_cards import LessonUnavailable, looks_like_lesson, request_drafts
+from bot.services.lesson_cards import WORDS_TAG, LessonUnavailable, looks_like_lesson, request_drafts
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,10 @@ _TELL = {
     "known": "Це вже є в деці. Нічого не додавав.",
     "download": "Не вдалося завантажити файл. Деку не змінював.",
     "big": "Файл завеликий (PDF — до 20 МБ, фото — до 5 МБ). Деку не змінював.",
+    "words": (
+        "Не можу прочитати список слів. Деку не змінював. Кожен список: «📚 Назва», "
+        "рядки «1. слово — пояснення», останній рядок «#слова #тема». Між списками рядок «---»."
+    ),
     "section": (
         "Це не схоже на готовий розділ граматики. Деку не змінював. "
         "Перший рядок — «📘 Назва», останній — теги з #розділ. Зразок: docs/deck.example.md."
@@ -278,7 +282,7 @@ async def ingest_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not is_admin(context, user_id(update)):
         await update.effective_message.reply_text("Ця команда доступна лише адміністратору.")
         return
-    if grammar.is_section(text):  # by its last line, so a text of several sections too
+    if WORDS_TAG in grammar.last_tags(text) or grammar.is_section(text):  # by the last line of the text
         await _put_section(update, context, text)
         return
     await _from_model(update, context, private=True, text=text[:8000])
@@ -435,16 +439,32 @@ async def _learn_items(update: Update, context: ContextTypes.DEFAULT_TYPE, items
         await _publish(update, context, tuple(collected), private=True)
 
 
+def _words_added(added: dict[str, int], known: int) -> str:
+    total = sum(added.values())
+    if not total:
+        return "Усі ці слова вже є в деці. Нічого не змінював."
+    lines = [f"🗂 Додав {total} {_plural(total, 'слово', 'слова', 'слів')}."]
+    lines += [f"📚 #{topic}: +{count}" for topic, count in added.items()]
+    if known:
+        lines.append(f"Ще {known} уже були в деці, їх не чіпав.")
+    lines += ["Слова лише в «📚 Теми › Слова», у чат не йдуть.", "Скасувати додані: /deck_undo"]
+    return "\n".join(lines)
+
+
 async def _put_section(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
-    """A ready section goes into the deck word for word: no model, no class chat."""
+    """Ready sections or lists of words go into the deck word for word: no model, no class chat."""
     svc = services(context)
     if svc.deck is None:
         await _tell(update, context, _TELL["disabled"], private=True)
         return
+    words = WORDS_TAG in grammar.last_tags(text)
     try:
-        results = await svc.deck.put_sections(text)
+        if words:
+            note = _words_added(*await svc.deck.put_words(text))
+        else:
+            results = await svc.deck.put_sections(text)
     except ValueError:
-        await _tell(update, context, _TELL["section"], private=True)
+        await _tell(update, context, _TELL["words" if words else "section"], private=True)
         return
     except DeckError:
         track(update, context, "deck", ok=False, detail="error")
@@ -453,6 +473,9 @@ async def _put_section(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
     track(update, context, "deck", ok=True, detail="saved")
     if svc.topic_deck is not None:
         svc.topic_deck.forget()
+    if words:
+        await _tell(update, context, note, private=True)
+        return
     added = [note for note, new in results if new]
     updated = [note for note, new in results if not new]
     lines = []

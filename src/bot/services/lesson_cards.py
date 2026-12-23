@@ -125,6 +125,28 @@ def _rule_text(section) -> str:
     return _key(" ".join(f"{heading} {text}" for heading, text in section.parts))
 
 
+WORDS_TAG = "#слова"
+_WORD_ITEM = re.compile(r"^\d+[.)]\s+(.+?)\s+[—–-]\s+(.+?)$")
+
+
+def parse_word_list(text: str) -> VocabDraft | None:
+    """A ready list of words as a person writes it, in the format of the deck:
+    «📚 Title», numbered «word — explanation» lines, «#слова #topic» last."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    tags = grammar.last_tags(text)
+    topics = [tag[1:] for tag in tags if tag != WORDS_TAG]
+    if len(lines) < 3 or WORDS_TAG not in tags or not topics or not lines[0].startswith("📚"):
+        return None
+    items = []
+    for line in lines[1:-1]:
+        match = _WORD_ITEM.match(line)
+        if match is None:
+            return None  # a line that would be lost silently: better to refuse the file
+        items.append((match.group(1).strip(), match.group(2).strip()))
+    title = lines[0].removeprefix("📚").strip()
+    return VocabDraft(title, topics[0], tuple(items)) if title else None
+
+
 def only_new(existing_texts: list[str], drafts: tuple[Draft, ...]) -> tuple[Draft, ...]:
     """Drop words, rule titles and exercises the deck already has. Do not invent replacements.
 
