@@ -6,6 +6,9 @@ from telegram.ext import ContextTypes
 from bot import __version__
 from bot.handlers.modes import modes_keyboard
 from bot.handlers.util import reply_html, services, track, user_id
+from bot.storage.backup import forget_user
+from bot.storage.database import Database
+from bot.storage.repositories import AnalyticsRepository, PrivacyRepository
 
 PROJECT_URL = "https://github.com/nktvlchk/solovyina"
 
@@ -93,12 +96,12 @@ async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "і ваш числовий Telegram ID.\n\n"
         "<b>Кому передається текст:</b>\n"
         "• Wiktionary (ru.wiktionary.org) — окреме слово;\n"
-        "• Google Translate і MyMemory (translated.net) — запасний переклад;\n"
-        "• Anthropic — для /check, словникових пояснень, природних формулювань, "
+        "• Anthropic — переклад, якщо слова немає в словнику, "
+        "/check, словникові пояснення, природні формулювання, "
         "фото, яке ви надсилаєте для розбору, "
-        "і матеріал уроку, з якого збираються картки розсилки, "
-        "і як останній варіант перекладу "
+        "і матеріал уроку, з якого збираються картки "
         "(лише якщо функцію увімкнено);\n"
+        "• Google Translate і MyMemory (translated.net) — запасний переклад;\n"
         "• Google TTS — лише коли ви натискаєте 🔊.\n\n"
         "<b>Що зберігається:</b>\n"
         "• вибраний напрям перекладу;\n"
@@ -113,7 +116,9 @@ async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         f"• повний текст повідомлення: {raw};\n"
         "• журнал дій для покращення бота: яка функція, джерело, час відповіді, оцінки — "
         "під псевдонімом, без вашого Telegram ID і без текстів повідомлень;\n"
-        "• агреговані лічильники.\n\n"
+        "• агреговані лічильники;\n"
+        "• щоденна копія всіх цих даних на тому самому сервері, 7 днів "
+        "(/delete_my_data стирає ваші дані і з копій).\n\n"
         "<b>Що НЕ зберігається:</b> ім'я, username, історія повідомлень, "
         "фото і підписи до них.\n\n"
         f"<b>Строк зберігання:</b> {svc.settings.retention_days} днів, потім автоматичне видалення. "
@@ -158,6 +163,11 @@ async def cmd_delete_my_data(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )
 
 
+def _delete_from_copy(copy: Database, uid: int) -> None:
+    PrivacyRepository(copy).delete_user(uid)
+    AnalyticsRepository(copy).delete_user(uid)
+
+
 async def on_delete_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -168,6 +178,7 @@ async def on_delete_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     counts = svc.privacy.delete_user(user_id(update))
     if svc.analytics is not None:
         counts["events"] = svc.analytics.delete_user(user_id(update))
+    forget_user(svc.db.path, lambda copy: _delete_from_copy(copy, user_id(update)))
     context.user_data.clear()
     total = sum(counts.values())
     await query.edit_message_text(

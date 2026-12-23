@@ -14,6 +14,7 @@ from bot.services.topics import (
     GRAMMAR,
     OTHER,
     VERB,
+    WORDS,
     Scope,
     VocabItem,
     extract_items,
@@ -222,7 +223,7 @@ def test_an_answer_that_opens_the_sentence_is_capitalised():
     assert question.answer.startswith("<b>Братові</b> (або <b>Брату</b>)")
 
 
-WORDS = """📚 Кухня
+WORD_LISTS = """📚 Кухня
 
 1. пательня — на ній смажать яєчню
 2. будь-що — усе без винятку
@@ -242,7 +243,7 @@ WORDS = """📚 Кухня
 
 async def test_a_ready_list_of_words_goes_to_the_topics_only(make_services):
     svc, llm, memory = _services(make_services)
-    message = await _send(svc, WORDS, name="slova.md")
+    message = await _send(svc, WORD_LISTS, name="slova.md")
     cards = load_cards(memory.text)
     assert [card.id for card in cards] == ["R01", "T001", "T002"]  # T: never in the class chat
     said = _said(message)
@@ -251,11 +252,46 @@ async def test_a_ready_list_of_words_goes_to_the_topics_only(make_services):
     assert words == {"пательня": "дім", "будь-що": "дім", "кріп": "їжа"}
     assert llm.calls == []
     before = memory.text
-    again = await _send(svc, WORDS, name="slova.md")
+    again = await _send(svc, WORD_LISTS, name="slova.md")
     assert memory.text == before and "вже є в деці" in _said(again)
 
 
 async def test_a_broken_list_of_words_changes_nothing(make_services):
     svc, _llm, memory = _services(make_services)
-    message = await _send(svc, WORDS.replace("2. будь-що — усе", "2. будь-що усе"), name="slova.md")
+    message = await _send(svc, WORD_LISTS.replace("2. будь-що — усе", "2. будь-що усе"), name="slova.md")
     assert memory.text == DECK and "Не можу прочитати список слів" in _said(message)
+
+
+def test_small_topics_are_shown_inside_bigger_ones():
+    def words(name, tag, *pairs):
+        lines = "\n".join(f"{n}. {word} — {note}" for n, (word, note) in enumerate(pairs, 1))
+        return SimpleNamespace(id=name, text=f"📚 Слова\n\n{lines}\n\n#слова #{tag}")
+
+    cards = [
+        words("V1", "професії", ("кухар", "готує в ресторані")),
+        words("V2", "робота", ("звіт", "документ про зроблене")),
+        words("V3", "здоров’я", ("ліки", "їх купують в аптеці")),
+        words("V4", "медицина", ("нежить", "коли тече з носа")),
+    ]
+    items = extract_items(cards)
+    assert {item.word: item.topic for item in items} == {
+        "кухар": "робота",
+        "звіт": "робота",
+        "ліки": "медицина",
+        "нежить": "медицина",
+    }
+    assert len(subtopics(Scope(WORDS), items)) == 2
+
+
+def test_a_tiny_rule_topic_moves_only_where_its_section_exists():
+    rule = SimpleNamespace(
+        id="R1", text="🧠 Гірший за\n\nЗ «за».\n\n❌ гірше нього\n✅ гірше за нього\n\n#правило #порівняння"
+    )
+    alone = extract_items([rule])
+    assert alone[0].path == ("порівняння",)
+    section = SECTION.replace("📘 Давальний відмінок", "📘 Ступені").replace(
+        "#відмінки #давальний", "#прикметники #ступені"
+    )
+    items = extract_items([rule, SimpleNamespace(id="T1", text=section)])
+    assert {item.path for item in items} == {("прикметники", "ступені")}
+    assert items[0].key == alone[0].key  # the progress stays

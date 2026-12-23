@@ -104,6 +104,52 @@ _FILLERS = (
 )
 
 
+# Small topics of the class deck shown inside a bigger one, so that the menu
+# has a few full topics and not dozens of five-word ones. The deck keeps its
+# hashtags; a new lesson with an old hashtag lands in the same place.
+SAME_TOPIC = {
+    "люди": "людина",
+    "професії": "робота",
+    "свята": "традиції",
+    "література": "культура",
+    "україна": "культура",
+    "довкілля": "природа",
+    "осінь": "природа",
+    "зима": "природа",
+    "пори_року": "час",
+    "місяці": "час",
+    "дні_тижня": "час",
+    "рух": "дії",
+    "здоров'я": "медицина",
+    "предмети": "побут",
+    "стани": "почуття",
+    "ознаки": "оцінка",
+    "обставини": "прислівники",
+    "частотність": "прислівники",
+    "інформація": "навчання",
+    "мовлення": "навчання",
+    "текст": "навчання",
+    "основна_лексика": "лексика",
+}
+# The same for short rule cards, where the deck has the section they belong to.
+RULE_HOME = {
+    "порівняння": ("прикметники", "ступені"),
+    "фемінітиви": ("іменники", "фемінітиви"),
+    "час": ("числівники", "котра_година"),
+    "кальки": ("лексика", "антисуржик"),
+    "граматика": ("дієслова", "теперішній_час"),
+    "керування": (CASES_TOPIC,),
+    "чергування": (CASES_TOPIC,),
+    "абетка": ("правопис",),
+}
+
+
+def topic_name(tag: str) -> str:
+    """The topic a hashtag is shown under."""
+    tag = tag.replace("’", "'").replace("ʼ", "'")
+    return SAME_TOPIC.get(tag, tag)
+
+
 def norm(text: str) -> str:
     folded = text.lower().replace("\u0301", "").replace("’", "'").replace("ʼ", "'")
     return " ".join(folded.strip(" .,;:!?").split())
@@ -303,7 +349,7 @@ def _topic(text: str) -> str:
         if word.startswith("#"):
             tag = word.lower().rstrip(".,;:")
             if tag not in KIND_TAGS and len(tag) > 1:
-                return tag[1:]
+                return topic_name(tag[1:])
     return NO_TOPIC
 
 
@@ -410,12 +456,25 @@ def _extract(cards) -> list[Item]:
             found.pop(rule.key, None)
             found[rule.key] = rule
     known = {item.tags[:2] for item in found.values() if isinstance(item, ExerciseItem) and item.sub}
+    homes = {item.topic for item in found.values() if isinstance(item, ExerciseItem)}
     return [
-        replace(item, sub=_subtopic(item.tags, known))
+        _at_home(replace(item, sub=_subtopic(item.tags, known)), known, homes)
         if isinstance(item, RuleItem) and not item.sub
         else item
         for item in found.values()
     ]
+
+
+def _at_home(rule: RuleItem, known: set[tuple[str, ...]], homes: set[str]) -> RuleItem:
+    """A short rule of a tiny topic, moved to the section about the same thing (RULE_HOME)."""
+    home = RULE_HOME.get(rule.topic, ())
+    if rule.sub or grammar_path(rule) != (rule.topic,):
+        return rule
+    if len(home) == 2 and home in known:
+        return replace(rule, topic=home[0], sub=home[1])
+    if len(home) == 1 and home[0] in homes:
+        return replace(rule, topic=home[0])
+    return rule
 
 
 def personal_items(cards: list[Card], labels: dict[int, str] | None = None) -> list[Item]:
