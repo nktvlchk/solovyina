@@ -302,7 +302,7 @@ async def test_the_admin_hears_what_the_section_holds(make_services):
     assert "🗂 Додав 1 картку у тему #відмінки." in text
     assert "📘 T001 «Давальний відмінок»: правило з 2 частин, 4 вправи." in text
     assert "Пропустив 8 вправ з неповними чи суперечливими даними." in text
-    assert "лише в «📚 Теми › Граматика», у чат не йдуть" in text
+    assert "лише в «🧠 Граматика», у чат не йдуть" in text
     assert "Ще " not in text  # the section is not counted twice
 
 

@@ -1,6 +1,6 @@
 """📌 Запам'ятати: save a word or a phrase to the personal deck.
 
-The deck is practised in 📚 Теми («Мої слова»). Also the row of buttons under
+The deck is practised in the bot («Мої слова»). Also the row of buttons under
 an answer: 🔊 · 📌 · 🐞.
 """
 
@@ -144,7 +144,7 @@ async def run_remember(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
     await reply_html(
         message,
         f"<b>{REMEMBER_TOAST[status]}</b>\n\n<b>{esc_line(front)}</b> → <b>{esc_line(back)}</b>\n\n"
-        "Потренувати: /topics",
+        "Потренувати: /words",
     )
 
 

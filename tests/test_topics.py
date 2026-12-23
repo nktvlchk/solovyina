@@ -1,4 +1,4 @@
-"""📚 Теми: items from the class deck, session order, one-tap answers, access and privacy."""
+"""📚 Слова, 🧠 Граматика: items from the class deck, session order, one-tap answers, access and privacy."""
 
 import json
 import random
@@ -14,6 +14,7 @@ from bot.services.deck import Added, DeckEditor, DeckError, load_cards
 from bot.services.topics import (
     GRAMMAR,
     NO_TOPIC,
+    OWN_MISTAKES,
     WORDS,
     DeckCache,
     RuleItem,
@@ -33,6 +34,7 @@ from bot.services.topics import (
 )
 from bot.storage.repositories import DeckBatchRepository, ItemStats
 from tests.conftest import make_context, make_update
+from tests.test_progress import confirm
 
 DECK = """# deck
 <!-- CARDS_START -->
@@ -298,16 +300,55 @@ async def test_deck_cache_reads_once_per_ttl_and_survives_a_failure():
 # -------------------------------------------------------------------- flow
 
 
-async def test_topics_button_opens_the_menu_for_an_admin(make_services):
+async def test_topics_command_opens_the_menu_for_an_admin(make_services):
     svc = _svc(make_services)
     ctx = _ctx(svc)
-    update = make_update("📚 Теми")
-    await translation.on_text(update, ctx)
+    update = make_update("/topics")
+    await topics.cmd_topics(update, ctx)
     labels = _labels(update.effective_message.sent[-1]["reply_markup"])
-    assert labels == ["📚 Слова · 0/7", "🧠 Граматика · 0/1", "🔀 Усе впереміш", "🎧 Слухати"]
+    assert labels == ["📚 Слова · 0/7", "🧠 Граматика · 0/1", "🔀 Усе впереміш"]
     words = await _tap(ctx, f"tq:o:{Scope(WORDS).id}")
     labels = _labels(words.callback_query.markup)
-    assert labels == ["#медицина · 0/3", "#кольори · 0/4", "🔀 Усе впереміш", "⬅️ Назад"]
+    assert labels == ["#медицина · 0/3", "#кольори · 0/4", "🔀 Усе впереміш"]
+
+
+async def test_each_kind_of_practice_has_its_own_button(make_services):
+    svc = _svc(make_services)
+    svc.cards.save_word(1, "mean", "кіт", "кот")
+    confirm(svc, "в магазин", "у магазин", "grammar")
+    ctx = _ctx(svc)
+    words = make_update("📚 Слова")
+    await translation.on_text(words, ctx)
+    sent = words.effective_message.sent[-1]
+    assert sent["text"].startswith("📚 <b>Слова</b>") and "засвоєно 0/7" in sent["text"]
+    assert _labels(sent["reply_markup"]) == [
+        "📌 Мої слова · 0/1",
+        "#медицина · 0/3",
+        "#кольори · 0/4",
+        "🔀 Усе впереміш",
+    ]
+    grammar = make_update("🧠 Граматика")
+    await translation.on_text(grammar, ctx)
+    sent = grammar.effective_message.sent[-1]
+    assert sent["text"].startswith("🧠 <b>Граматика</b>")
+    labels = _labels(sent["reply_markup"])
+    assert labels[0] == "🗂 Мої помилки · 0/1" and labels[-1] == "🔀 Усе впереміш"
+    assert not any("Мої слова" in label or label.startswith("#") for label in labels)
+    # A topic goes back to its own page, the own mistakes too.
+    page = await _tap(ctx, f"tq:o:{Scope(OWN_MISTAKES).id}")
+    back = page.callback_query.markup.inline_keyboard[-1][0].callback_data
+    page = await _tap(ctx, back)
+    assert page.callback_query.edited_text[-1].startswith("🧠 <b>Граматика</b>")
+
+
+async def test_another_topic_after_a_session_is_of_the_same_kind(make_services):
+    ctx = _ctx(_svc(make_services))
+    await _tap(ctx, f"tq:o:{MEDICINE.id}")
+    last, _ = await _play(ctx, None)
+    other = last.effective_message.sent[-1]["reply_markup"].inline_keyboard[0][1]
+    assert other.text == "📚 Інша тема"
+    page = await _tap(ctx, other.callback_data)
+    assert page.effective_message.sent[-1]["text"].startswith("📚 <b>Слова</b>")
 
 
 async def test_class_members_get_in_and_others_do_not(make_services):
@@ -451,7 +492,7 @@ async def test_deep_link_from_the_class_chat_opens_topics(make_services):
     svc = _svc(make_services)
     update = make_update("/start topics")
     await common.cmd_start(update, _ctx(svc, args=["topics"]))
-    assert "📚 <b>Теми</b>" in update.effective_message.sent[-1]["text"]
+    assert "🎯 <b>Тренування</b>" in update.effective_message.sent[-1]["text"]
 
 
 async def test_a_deck_that_does_not_load_leaves_the_own_words(make_services):
@@ -466,13 +507,18 @@ async def test_a_deck_that_does_not_load_leaves_the_own_words(make_services):
     await topics.cmd_topics(update, _ctx(svc))
     sent = update.effective_message.sent[-1]
     assert "Не вдалося завантажити" in sent["text"]
-    assert _labels(sent["reply_markup"]) == ["📌 Мої слова · 0/1", "🎧 Слухати"]
+    assert _labels(sent["reply_markup"]) == ["📚 Слова · 0/1"]
+    page = make_update("/words")
+    await topics.cmd_words(page, _ctx(svc))
+    sent = page.effective_message.sent[-1]
+    assert "Не вдалося завантажити" in sent["text"]
+    assert _labels(sent["reply_markup"]) == ["📌 Мої слова · 0/1"]
 
 
 async def test_buttons_of_the_old_menu_open_the_new_one(make_services):
     ctx = _ctx(_svc(make_services))
     update = await _tap(ctx, "tq:t:0")
-    assert "📚 <b>Теми</b>" in update.callback_query.edited_text[-1]
+    assert "🎯 <b>Тренування</b>" in update.callback_query.edited_text[-1]
     assert topics.SESSION not in ctx.user_data
 
 
@@ -734,7 +780,7 @@ async def test_next_after_a_restart_shows_the_menu(make_services):
     ctx = _ctx(svc)
     update = make_update(callback="tq:r")
     await topics.on_topics_callback(update, ctx)
-    assert "📚 <b>Теми</b>" in update.effective_message.sent[-1]["text"]
+    assert "🎯 <b>Тренування</b>" in update.effective_message.sent[-1]["text"]
 
 
 async def test_delete_my_data_clears_rounds(make_services):

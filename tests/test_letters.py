@@ -142,19 +142,21 @@ def test_the_heading_of_the_advice_fits_the_grades():
     assert "Що підніме оцінку" in usual
 
 
-async def test_from_the_check_button_to_the_review(make_services):
+async def test_from_the_exam_page_to_the_review(make_services):
     llm = FakeLLM()
     llm.letters = [answer()]
     svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
     ctx = make_context(svc)
 
-    prompt = make_update("✍️ Перевір мене")
-    await th.on_text(prompt, ctx)
-    assert labels(prompt.effective_message.sent[-1]["reply_markup"]) == ["🎓 Письмо B2"]
+    await th.on_text(make_update("✍️ Перевір мене"), ctx)  # a mode the task must switch off
+    page = make_update("🎓 Іспит B2")
+    await th.on_text(page, ctx)
+    assert labels(page.effective_message.sent[-1]["reply_markup"])[0] == "✉️ Письмо"
 
     menu = make_update(callback="lt:m")
     await lh.on_letter_callback(menu, ctx)
-    assert len(labels(menu.callback_query.markup)) == 3
+    assert len(labels(menu.callback_query.markup)) == 4
+    assert menu.callback_query.markup.inline_keyboard[-1][0].callback_data == "ex:m"
     task = make_update(callback="lt:p:1")
     await lh.on_letter_callback(task, ctx)
     text = task.callback_query.edited_text[-1]

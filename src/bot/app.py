@@ -239,12 +239,13 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
 
 # The command menu of a private chat. /tr is not here: a plain message is
-# translated anyway.
+# translated anyway. /letter and /listen open parts of /exam, /topics both kinds
+# of practice: they work, but the menu stays short.
 COMMANDS = [
-    ("topics", "Теми: тренування слів, помилок і граматики"),
+    ("words", "Слова: тренування за темами"),
+    ("grammar", "Граматика: правила і вправи"),
+    ("exam", "Іспит B2: письмо, подкасти, слова"),
     ("check", "Перевір мене: перевірка тексту"),
-    ("letter", "Письмо B2: завдання й оцінка"),
-    ("listen", "Слухати: подкасти за темами"),
     ("explain", "Пояснити слово українською"),
     ("remember", "Запам'ятати слово"),
     ("mistakes", "Мої помилки списком"),

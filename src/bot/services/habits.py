@@ -1,7 +1,7 @@
 """Weekly goal and streak.
 
 A day counts when the user answered at least one practice question that day
-(a quiz answer in 📚 Теми), in the bot's local time zone. The goal is
+(a quiz answer in the bot), in the bot's local time zone. The goal is
 a number of such days per week (Monday to Sunday), not a daily streak: losing
 a long daily streak is a common reason people quit a learning app, and a class
 that meets twice a week does not need daily pressure.

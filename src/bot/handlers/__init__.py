@@ -18,6 +18,7 @@ from bot.handlers import (
     bugs,
     common,
     correction,
+    exam,
     feedback,
     ingest,
     letters,
@@ -68,6 +69,9 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("progress", progress.cmd_progress, filters=PRIVATE))
     app.add_handler(CommandHandler("remember", remember.cmd_remember, filters=PRIVATE))
     app.add_handler(CommandHandler("topics", topics.cmd_topics, filters=PRIVATE))
+    app.add_handler(CommandHandler("words", topics.cmd_words, filters=PRIVATE))
+    app.add_handler(CommandHandler("grammar", topics.cmd_grammar, filters=PRIVATE))
+    app.add_handler(CommandHandler("exam", exam.cmd_exam, filters=PRIVATE))
     app.add_handler(CommandHandler("quiz", topics.cmd_quiz, filters=ANY_CHAT))
     app.add_handler(CommandHandler("remind", reminders.cmd_remind, filters=PRIVATE))
     app.add_handler(CommandHandler("stats", admin.cmd_stats, filters=PRIVATE))
@@ -91,6 +95,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(translation.on_tts_callback, pattern=r"^tts:"))
     app.add_handler(CallbackQueryHandler(feedback.on_feedback_callback, pattern=r"^fb:"))
     app.add_handler(CallbackQueryHandler(letters.on_letter_callback, pattern=r"^lt:"))
+    app.add_handler(CallbackQueryHandler(exam.on_exam_callback, pattern=r"^ex:"))
     app.add_handler(CallbackQueryHandler(listening.on_listen_callback, pattern=r"^ls:"))
     app.add_handler(CallbackQueryHandler(bugs.on_report_callback, pattern=r"^bug:"))
     app.add_handler(CallbackQueryHandler(bugs.on_prompt_callback, pattern=r"^bug[sx]:"))

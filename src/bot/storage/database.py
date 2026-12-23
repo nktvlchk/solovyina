@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS corrections (
 );
 CREATE INDEX IF NOT EXISTS idx_corrections_user ON corrections(user_id);
 
--- Personal deck, practised in 📚 Теми. `kind` is mistake (a confirmed
+-- Personal deck, practised in the bot. `kind` is mistake (a confirmed
 -- correction) or word (something the user asked to remember). ease,
 -- interval_days, reps, lapses and due_at belonged to /review: unused now,
 -- kept so that the change needs no migration and can be rolled back.

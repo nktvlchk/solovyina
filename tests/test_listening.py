@@ -3,7 +3,6 @@
 import re
 
 from bot.handlers import listening as ls
-from bot.handlers import topics
 from bot.services.listening import LESSONS, SHOWS, SLOW, TOPICS
 from tests.conftest import make_context, make_update
 
@@ -56,6 +55,7 @@ async def test_command_shows_the_topics(make_services):
     labels = [button.text for button in _buttons(sent["reply_markup"])]
     assert f"Робота · {len(TOPICS['work'].episodes)}" in labels
     assert labels[-1] == "⬅️ Назад"
+    assert _buttons(sent["reply_markup"])[-1].callback_data == "ex:m"
 
 
 async def test_a_topic_lists_links_with_level_and_length(make_services):
@@ -74,14 +74,6 @@ async def test_back_and_a_topic_that_is_gone_show_the_menu(make_services):
         update = make_update(callback=data)
         await ls.on_listen_callback(update, make_context(make_services()))
         assert update.callback_query.edited_text == [ls.MENU]
-
-
-async def test_the_topics_menu_opens_it_even_when_empty(make_services):
-    update = make_update("/topics", user_id=2)
-    await topics.cmd_topics(update, make_context(make_services()))
-    sent = update.effective_message.sent[-1]
-    assert "Поки що порожньо" in sent["text"]
-    assert [button.callback_data for button in _buttons(sent["reply_markup"])] == ["ls:m"]
 
 
 async def test_use_is_counted_without_the_topic(make_services):

@@ -23,9 +23,11 @@ def _labels(markup):
     return [getattr(button, "text", button) for row in rows for button in row]
 
 
-def test_keyboard_has_four_buttons():
+def test_keyboard_has_six_buttons():
     assert _labels(modes.modes_keyboard()) == [
-        "📚 Теми",
+        "📚 Слова",
+        "🧠 Граматика",
+        "🎓 Іспит B2",
         "✍️ Перевір мене",
         "📖 Поясни слово",
         "📌 Запам'ятати",
@@ -44,23 +46,23 @@ async def test_plain_phrase_and_say_are_the_same_translation(make_services):
 
 
 async def test_buttons_of_the_old_keyboard_bring_the_new_one_and_are_not_translated(make_services):
-    for text in ("💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"):
+    for text in ("📚 Теми", "💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"):
         llm = FakeLLM(auto="{}")
         ctx = make_context(make_services(llm=llm, ANTHROPIC_API_KEY="k"))
         ctx.user_data[modes.MODE_KEY] = modes.CHECK
         update = make_update(text)
         await th.on_text(update, ctx)
         notice, menu = update.effective_message.sent
-        assert "Меню стало простішим" in notice["text"]
-        assert _labels(notice["reply_markup"])[0] == "📚 Теми"
-        assert "Теми" in menu["text"]
+        assert "Меню змінилося" in notice["text"]
+        assert _labels(notice["reply_markup"])[0] == "📚 Слова"
+        assert "Тренування" in menu["text"]
         assert llm.calls == [] and modes.MODE_KEY not in ctx.user_data
 
 
 async def test_removed_commands_and_their_old_buttons_point_to_topics(make_services):
     update = make_update("/review")
     await modes.cmd_moved(update, make_context(make_services()))
-    assert "Теми" in update.effective_message.sent[-1]["text"]
+    assert "Тренування" in update.effective_message.sent[-1]["text"]
     press = make_update(callback="rv:3:15")
     await modes.on_moved_callback(press, make_context(make_services()))
     assert "/topics" in press.callback_query.answers[-1]

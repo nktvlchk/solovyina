@@ -23,6 +23,7 @@ EVENT_LABELS = {
     "check": "перевірка /check",
     "letter": "письмо B2",
     "listen": "Слухати",
+    "exam": "Іспит B2",
     "feedback": "оцінка виправлення",
     "tts": "озвучка",
     "mistakes": "Мої помилки",
