@@ -144,6 +144,12 @@ def test_every_correcting_prompt_knows_what_a_calque_is():
     assert all(CORRECTION_RULES in prompt for prompt in (CHECK_SYSTEM, LETTER_SYSTEM, SPEECH_SYSTEM))
 
 
+def test_both_exam_prompts_use_the_same_scale():
+    from bot.providers.anthropic import GRADE_SCALE, LETTER_SYSTEM, SPEECH_SYSTEM
+
+    assert GRADE_SCALE in LETTER_SYSTEM and GRADE_SCALE in SPEECH_SYSTEM
+
+
 def test_check_prompt_requires_ukrainian_explanations():
     from bot.providers.anthropic import CHECK_PROMPT_VERSION, CHECK_SYSTEM
 

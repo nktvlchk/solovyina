@@ -206,6 +206,12 @@ _FILLER = re.compile(
 )
 _CUT_OFF = re.compile(r"\w-{2,}\W*$|\w–\W*$")
 _EDGES = re.compile(r"^\W+|\W+$")
+# Before these a comma is usually in its place even without the pause.
+_COMMA_WORDS = (
+    "що щоб який яка яке які якого якої яких якому якій яким якими якщо коли де куди звідки хто чого чому "
+    "бо тому але а проте однак ніж як мов наче хоча поки тобто наприклад"
+)
+_AFTER_COMMA = frozenset(_COMMA_WORDS.split())
 # «яяя» is «я», «керуююю» is «керую», but «працюююю» is «працюю».
 _DRAWLS = (
     (re.compile(r"([аеєиіїоуя])\1{2,}", re.IGNORECASE), r"\1"),
@@ -220,13 +226,23 @@ def tidy(transcript: str) -> tuple[str, int]:
     е-е-е, клієнту»."""
     kept: list[str] = []
     fillers = 0
+    gap = False  # was something taken out right before this word
     for token in transcript.split():
-        filler = bool(_FILLER.fullmatch(_EDGES.sub("", token)))
+        bare = _EDGES.sub("", token).lower()
+        filler = bool(_FILLER.fullmatch(bare))
         fillers += filler
-        if not filler and not _CUT_OFF.search(token):
-            kept.append(token)
-        elif kept and token[-1] in ".!?…" and kept[-1][-1] not in ".!?…":
-            kept[-1] = kept[-1].rstrip(",;:") + token[-1]  # the sentence still ends here
+        if filler or _CUT_OFF.search(token):
+            if kept and token[-1] in ".!?…" and kept[-1][-1] not in ".!?…":
+                kept[-1] = kept[-1].rstrip(",;:") + token[-1]  # the sentence still ends here
+            gap = True
+            continue
+        if gap and kept:
+            if bare and _EDGES.sub("", kept[-1]).lower() == bare:
+                kept.pop()  # «ніж, е-е-е, ніж нам»: the same word again after the pause
+            elif bare not in _AFTER_COMMA:
+                kept[-1] = kept[-1].rstrip(",")  # «вони, е-е-е, отримують»: a comma of the pause
+        kept.append(token)
+        gap = False
     text = " ".join(kept)
     for drawl, usual in _DRAWLS:
         text = drawl.sub(usual, text)
