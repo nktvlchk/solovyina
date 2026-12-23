@@ -17,6 +17,41 @@ ask the Apertium maintainers to confirm "GPL-2.0-or-later" for this pair.
 
 ## Bundled data
 
+### Ukrainian word stress
+
+| | |
+|---|---|
+| Project | ukrainian-word-stress 2.1.0 by lang-uk |
+| Upstream | https://github.com/lang-uk/ukrainian-word-stress, https://pypi.org/project/ukrainian-word-stress/2.1.0/ |
+| Bundled as | `data/stress.marisa`: only the word forms with one stress, without grammar tags, plus the choices in `data/stress_overrides.tsv` |
+| SHA-256 of the source wheel | `5292dbb52a79bc8a652fe9cc3e2e5511b0fdabe5481ab9cbe1cd0d246f90cb1f` |
+| License | MIT, Copyright (c) 2022 lang-uk (text below) |
+| Data | The upstream dictionary says it was made from «Словники України» of the Ukrainian Lingua-Information Fund, NAS of Ukraine. Its own repository has no license file; the MIT license is that of the package that ships it |
+
+```
+MIT License
+
+Copyright (c) 2022 lang-uk
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### Apertium rus-ukr bilingual dictionary
 
 | | |

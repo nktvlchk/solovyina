@@ -1,0 +1,64 @@
+"""Stress marks: from the dictionary, and only where there is one possible place."""
+
+import csv
+import random
+
+import pytest
+
+from bot.services.stress import ACUTE, DATA, Stress
+
+OVERRIDES = DATA.with_name("stress_overrides.tsv")
+
+
+@pytest.fixture(scope="module")
+def stress():
+    return Stress.load()
+
+
+@pytest.mark.parametrize(
+    ("plain", "marked"),
+    [
+        ("Офіси потрібні, але не всім.", "О́фіси потрі́бні, але́ не всім."),
+        ("сім'я, П’ятниця, відеозв'язок", "сім'я́, П’я́тниця, відеозв'язо́к"),
+        ("По-перше, онлайн-освіта", "По-пе́рше, онла́йн-осві́та"),
+        ("знання, спина, новий, одинадцять, воду", "знання́, спи́на, нови́й, одина́дцять, во́ду"),
+        ("як він і Project Owner: 250 ліцензій", "як він і Project Owner: 250 ліце́нзій"),
+        ("Ма́ма вже вдома", "Ма́ма вже вдо́ма"),
+    ],
+)
+def test_words_get_their_stress(stress, plain, marked):
+    assert stress.mark(plain) == marked
+
+
+def test_words_with_two_places_or_unknown_ones_stay_unmarked(stress):
+    for word in ("слова", "замок", "взяла", "апсел", "все-таки", "відеодзвінках"):
+        assert stress.mark(word) == word
+
+
+def test_pronouns_move_the_stress_after_a_preposition(stress):
+    assert stress.mark("Мене бачить, до мене йде. Тому я в тому домі.") == (
+        "Мене́ ба́чить, до ме́не йде. Тому́ я в то́му до́мі."
+    )
+    assert stress.mark("пишемо одне одному, один до одного, одного разу") == (
+        "пи́шемо одне́ о́дному, оди́н до о́дного, одного́ ра́зу"
+    )
+
+
+def test_nothing_but_the_marks_is_added(stress):
+    words = ["Київ", "п’ять", "—", "12:30", "Exness", "ще", "робота,", "\n", "«офіс»", "це…"]
+    for seed in range(20):
+        text = " ".join(random.Random(seed).sample(words, len(words)))
+        assert stress.mark(text).replace(ACUTE, "") == text
+
+
+def test_every_override_is_in_the_built_file(stress):
+    with OVERRIDES.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert len(rows) > 200 and all(row["reason"] for row in rows)
+    for row in rows:
+        assert stress.mark(row["stressed"].replace(ACUTE, "")) == row["stressed"]
+
+
+def test_without_the_file_the_text_stays_as_it_is(tmp_path):
+    off = Stress.load(tmp_path / "missing")
+    assert not off.enabled and off.mark("Офіси потрібні") == "Офіси потрібні"

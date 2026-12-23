@@ -30,6 +30,7 @@ from bot.services.speaking import (
     tasks_of,
     tidy,
 )
+from bot.services.stress import Stress
 from tests.conftest import FakeLLM, FakeRecognizer, make_context, make_update
 
 OPINION = TASKS["2-1"]
@@ -160,7 +161,9 @@ def test_without_real_mistakes_the_text_stays_as_it_was():
         answer(corrections=[fix("По-перше, вони", "По-перше вони")]), OPINION, SPEECH
     )
     assert not review.check.corrections and review.check.corrected_text == TALK
-    assert sh.format_fixes(review) == ["✅ <b>Помилок не знайдено.</b>"]
+    text, found = sh.format_fixes(review, Stress.load())
+    assert found == "✅ <b>Помилок не знайдено.</b>" and "ді́тям" in text and "Ваш текст" in text
+    assert sh.format_fixes(review, Stress(None)) == [found]
 
 
 @pytest.mark.parametrize(("given", "topic"), [("a", "A"), ("Б", "B"), ("В", "B"), ("A|B", ""), (None, "")])
@@ -237,7 +240,7 @@ async def test_a_voice_message_becomes_a_transcript_a_review_and_corrections(rea
     assert sent[1].startswith("📝 <b>Що я почув</b>\n<blockquote expandable>На мою думку")
     assert "е-е" in sent[1] and "е-е" not in ready.llm.seen_speech.split("<transcript>")[1]
     assert "1. Завдання: B" in sent[3] and "довгих пауз: 1" in sent[3]
-    assert "бере участь" in sent[4] and "приймає участь" in sent[5]
+    assert "бере́ у́часть" in sent[4] and "приймає участь" in sent[5]
     assert labels(update.effective_message.sent[-1]["reply_markup"]) == [
         "🗂 Додати в «Мої помилки» · 1",
         "🔁 Ще раз",
