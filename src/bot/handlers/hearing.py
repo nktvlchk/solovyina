@@ -9,6 +9,7 @@ kept in memory for two taps in a row, faster than the edit.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -38,6 +39,7 @@ from bot.services.recorder import RecordingError
 
 MARKS = "hearing_marks"  # (attempt, marks) of the task on the screen
 PLAYING = "hearing_playing"
+DRAWING = "hearing_drawing"
 
 MENU = (
     "🎧 <b>Аудіювання B2</b>\n\n"
@@ -273,7 +275,11 @@ async def _answer(
     marks = put_mark(_latest(context, attempt, marks), number, mark)
     context.user_data[MARKS] = (attempt, marks)
     await update.callback_query.answer()
-    await edit_html(update, format_task(task, marks), answer_keyboard(task, marks, started))
+    # One edit at a time, each with the newest marks: two edits sent together may
+    # reach Telegram in the wrong order, and the older one would stay on the screen.
+    async with context.user_data.setdefault(DRAWING, asyncio.Lock()):
+        marks = _latest(context, attempt, marks)
+        await edit_html(update, format_task(task, marks), answer_keyboard(task, marks, started))
 
 
 async def _check(

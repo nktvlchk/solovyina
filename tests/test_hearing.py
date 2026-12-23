@@ -307,6 +307,23 @@ async def test_quick_taps_are_not_lost_and_an_answer_can_be_changed(ctx):
     assert data_of(update.callback_query.markup, "Перевірити") == "hr:c:1-1:--t-t:abd"
 
 
+async def test_the_last_edit_shows_every_tap_even_if_the_first_is_slow(ctx):
+    shown = []
+
+    def tap(number, delay):
+        update = make_update(callback=f"hr:a:1-1:{number}t:-----:abc")
+
+        async def edit(text, reply_markup=None, **kwargs):
+            await asyncio.sleep(delay)
+            shown.append(data_of(reply_markup, "Перевірити"))
+
+        update.callback_query.edit_message_text = edit
+        return hh.on_hearing_callback(update, ctx)
+
+    await asyncio.gather(tap(0, 0.02), tap(1, 0))
+    assert shown[-1] == "hr:c:1-1:tt---:abc"
+
+
 async def test_the_result_shows_what_was_wrong_and_counts_once(ctx):
     task = TASKS["1-1"]
     marks = put_mark(right_marks(task), 1, "t")
