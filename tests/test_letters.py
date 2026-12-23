@@ -151,7 +151,7 @@ async def test_from_the_exam_page_to_the_review(make_services):
     await th.on_text(make_update("✍️ Перевір мене"), ctx)  # a mode the task must switch off
     page = make_update("🎓 Іспит B2")
     await th.on_text(page, ctx)
-    assert labels(page.effective_message.sent[-1]["reply_markup"])[0] == "✉️ Письмо"
+    assert "✉️ Письмо" in labels(page.effective_message.sent[-1]["reply_markup"])
 
     menu = make_update(callback="lt:m")
     await lh.on_letter_callback(menu, ctx)

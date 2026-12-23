@@ -260,7 +260,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
 
 # The command menu of a private chat. /tr is not here: a plain message is
-# translated anyway. /letter, /speak and /listen open parts of /exam, /topics both kinds
+# translated anyway. /read, /listen, /letter and /speak open parts of /exam, /topics both kinds
 # of practice: they work, but the menu stays short.
 COMMANDS = [
     ("words", "Слова: тренування за темами"),

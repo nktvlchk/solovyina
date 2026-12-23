@@ -57,7 +57,11 @@ async def test_everyone_gets_writing_and_listening(make_services):
     update = make_update("/exam", user_id=9)
     await exam.cmd_exam(update, make_context(make_services(llm=FakeLLM(), ANTHROPIC_API_KEY="k")))
     sent = update.effective_message.sent[-1]
-    assert _buttons(sent["reply_markup"]) == [("✉️ Письмо", "lt:m"), ("🎧 Слухати", "ls:m")]
+    assert _buttons(sent["reply_markup"]) == [
+        ("📰 Читання", "rd:m"),
+        ("🎧 Слухати", "ls:m"),
+        ("✉️ Письмо", "lt:m"),
+    ]
     assert "Слова для іспиту" not in sent["text"]
 
 
@@ -65,7 +69,8 @@ async def test_no_writing_without_the_model(make_services):
     update = make_update("/exam", user_id=9)
     await exam.cmd_exam(update, make_context(make_services()))
     sent = update.effective_message.sent[-1]
-    assert _buttons(sent["reply_markup"]) == [("🎧 Слухати", "ls:m")] and "Письмо" not in sent["text"]
+    assert _buttons(sent["reply_markup"]) == [("📰 Читання", "rd:m"), ("🎧 Слухати", "ls:m")]
+    assert "Письмо" not in sent["text"]
 
 
 async def test_class_members_also_get_the_words_for_the_exam(make_services):

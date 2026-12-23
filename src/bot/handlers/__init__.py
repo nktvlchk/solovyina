@@ -26,6 +26,7 @@ from bot.handlers import (
     modes,
     picture,
     progress,
+    reading,
     remember,
     reminders,
     speaking,
@@ -63,6 +64,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("letter", letters.cmd_letter, filters=PRIVATE))
     app.add_handler(CommandHandler("speak", speaking.cmd_speak, filters=PRIVATE))
     app.add_handler(CommandHandler("listen", listening.cmd_listen, filters=PRIVATE))
+    app.add_handler(CommandHandler("read", reading.cmd_read, filters=PRIVATE))
     app.add_handler(CommandHandler("explain", modes.cmd_explain, filters=ANY_CHAT))
     app.add_handler(CommandHandler("del", admin.cmd_delete_bot_message, filters=ANY_CHAT))
     app.add_handler(CommandHandler(["tr", "translate", "say"], translation.cmd_translate, filters=ANY_CHAT))
@@ -100,6 +102,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(speaking.on_speaking_callback, pattern=r"^sp:"))
     app.add_handler(CallbackQueryHandler(exam.on_exam_callback, pattern=r"^ex:"))
     app.add_handler(CallbackQueryHandler(listening.on_listen_callback, pattern=r"^ls:"))
+    app.add_handler(CallbackQueryHandler(reading.on_reading_callback, pattern=r"^rd:"))
     app.add_handler(CallbackQueryHandler(bugs.on_report_callback, pattern=r"^bug:"))
     app.add_handler(CallbackQueryHandler(bugs.on_prompt_callback, pattern=r"^bug[sx]:"))
     app.add_handler(CallbackQueryHandler(modes.on_moved_callback, pattern=r"^(rv|pr):"))
