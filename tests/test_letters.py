@@ -135,6 +135,13 @@ def test_an_answer_that_does_not_fit_the_task_is_refused(broken):
         parse_letter_review(broken, FORMAL, LETTER)
 
 
+def test_the_heading_of_the_advice_fits_the_grades():
+    best = lh.format_review(FORMAL, parse_letter_review(answer(accuracy="A"), FORMAL, LETTER))
+    usual = lh.format_review(FORMAL, parse_letter_review(answer(), FORMAL, LETTER))
+    assert "Що ще можна покращити" in best and "Що підніме оцінку" not in best
+    assert "Що підніме оцінку" in usual
+
+
 async def test_from_the_check_button_to_the_review(make_services):
     llm = FakeLLM()
     llm.letters = [answer()]

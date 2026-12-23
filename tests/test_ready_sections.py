@@ -303,13 +303,13 @@ def test_an_old_rule_that_a_section_repeats_is_not_shown_to_read_but_is_still_as
         text = f"🧠 {title}\n\nПояснення.\n\n❌ бачу брат {name}\n✅ бачу брата {name}\n\n#правило #відмінки"
         return SimpleNamespace(id=name, text=text)
 
-    cards = [rule("R48", "Знахідний: істота чи предмет"), rule("R45", "Дієслово керує родовим")]
+    cards = [rule("R48", "Знахідний: істота чи предмет"), rule("R96", "Особливі форми «дати»")]
     # Without the section the short card is the only place to read the rule.
-    assert [item.card for item in extract_rules(cards)] == ["R48", "R45"]
+    assert [item.card for item in extract_rules(cards)] == ["R48", "R96"]
     before = {item.key for item in extract_items(cards)}
 
     cards.append(SimpleNamespace(id="T1", text=SECTION))
     shown = extract_rules(cards)
-    assert [item.card for item in shown if not item.parts] == ["R45"]
+    assert [item.card for item in shown if not item.parts] == ["R96"]
     assert any(item.parts for item in shown)
     assert before <= {item.key for item in extract_items(cards)}  # practice and progress stay
