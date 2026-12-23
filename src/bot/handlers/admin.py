@@ -21,6 +21,7 @@ EVENT_LABELS = {
     "explain": "Поясни слово",
     "photo": "фото",
     "check": "перевірка /check",
+    "letter": "письмо B2",
     "feedback": "оцінка виправлення",
     "tts": "озвучка",
     "mistakes": "Мої помилки",

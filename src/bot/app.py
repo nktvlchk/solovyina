@@ -243,6 +243,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 COMMANDS = [
     ("topics", "Теми: тренування слів, помилок і граматики"),
     ("check", "Перевір мене: перевірка тексту"),
+    ("letter", "Письмо B2: завдання й оцінка"),
     ("explain", "Пояснити слово українською"),
     ("remember", "Запам'ятати слово"),
     ("mistakes", "Мої помилки списком"),

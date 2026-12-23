@@ -67,6 +67,7 @@ class FakeLLM:
         self.seen_lesson = ""
         self.seen_topics: tuple = ()
         self.notes = None
+        self.letters: list[str] = []  # answers of review_letter, one per call
 
     async def translate(self, text, source, target, careful=False):
         self.calls.append("translate")
@@ -121,6 +122,13 @@ class FakeLLM:
         if self.fail or media_type != "image/jpeg":
             raise ProviderError("anthropic", "APIError")
         return self._image
+
+    async def review_letter(self, prompt, careful=True):
+        self.calls.append("letter-careful" if careful else "letter")
+        self.seen_letter = prompt
+        if self.fail or not self.letters:
+            raise ProviderError("anthropic", "APIError")
+        return self.letters.pop(0)
 
     async def check(self, text):
         self.calls.append("check")
