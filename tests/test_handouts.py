@@ -272,7 +272,7 @@ async def test_forwarded_handout_keeps_every_word_and_tells_what_goes_where(make
     await translation.on_text(update, ctx)
     reply = update.effective_message.sent[-1]["text"]
     assert "Додав 5 карток у тему #медицина" in reply
-    assert "У чат класу як нові: V02, V03" in reply and "Ще 3 — лише в «📚 Теми»" in reply
+    assert "У чат класу як нові: V02, V03" in reply and "Ще 3 — лише для тренування в боті" in reply
     # The model saw the topics the deck already has.
     assert llm.seen_topics == ("свідомість", "правопис")
     words = sum(text.count(" — ") for text in (card.text for card in load_cards(memory.text)))

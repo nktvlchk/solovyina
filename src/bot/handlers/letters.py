@@ -51,12 +51,9 @@ def _button(text: str, data: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text, callback_data=data)
 
 
-def open_button() -> InlineKeyboardButton:
-    return _button("🎓 Письмо B2", "lt:m")
-
-
 def menu_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[_button(part.button, f"lt:p:{part.id}")] for part in PARTS.values()])
+    rows = [[_button(part.button, f"lt:p:{part.id}")] for part in PARTS.values()]
+    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
 
 
 def format_task(task: Task) -> str:
@@ -253,4 +250,6 @@ async def _save_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE, key
     )
     if saved:
         track(update, context, "feedback", detail=Verdict.ERROR.value)
-    await query.answer(f"Додано: {saved}. Тренуйте в «Темах»." if saved else "Вони вже у «Моїх помилках».")
+    await query.answer(
+        f"Додано: {saved}. Тренуйте в «🧠 Граматика»." if saved else "Вони вже у «Моїх помилках»."
+    )

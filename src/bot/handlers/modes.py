@@ -1,6 +1,8 @@
 """Learner modes on a persistent reply keyboard.
 
-* Теми          — practice by topic: own words and mistakes, class lessons
+* Слова         — practice: own words and the words of the class, by topic
+* Граматика     — practice: own mistakes and the grammar of the class, with the rules
+* Іспит B2      — writing, listening and words for the exam
 * Перевір мене  — check Ukrainian text, explain 1–3 important mistakes
 * Поясни слово  — meaning, stress, example, audio
 * Запам'ятати   — the next message goes to «Мої слова»
@@ -13,35 +15,38 @@ from __future__ import annotations
 
 import time
 
-from telegram import InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
+from telegram import ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
 from bot.handlers.util import command_text, is_private, reply_html, services, track, user_id
 from bot.services.translation import ExplanationUnavailable
 
-CHECK, EXPLAIN, TOPICS, REMEMBER = ("check", "explain", "topics", "remember")
+CHECK, EXPLAIN, REMEMBER = ("check", "explain", "remember")
+WORDS, GRAMMAR, EXAM = ("words", "grammar", "exam")  # these open a page at once
 MODE_KEY = "mode"
 
 BUTTONS = {
-    "📚 Теми": TOPICS,
+    "📚 Слова": WORDS,
+    "🧠 Граматика": GRAMMAR,
+    "🎓 Іспит B2": EXAM,
     "✍️ Перевір мене": CHECK,
     "📖 Поясни слово": EXPLAIN,
     "📌 Запам'ятати": REMEMBER,
 }
 # Telegram keeps an old keyboard on the phone until the bot sends a new one,
 # so these still arrive as text. Without this they would be translated.
-OLD_BUTTONS = frozenset({"💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"})
+OLD_BUTTONS = frozenset({"📚 Теми", "💬 Як сказати?", "🗂 Мої помилки", "🃏 Повторити", "🎯 Тренування"})
 
 MENU_CHANGED = (
-    "🧹 Меню стало простішим.\n\n"
-    "• Повторення, тренування і ваші помилки тепер у «📚 Теми».\n"
+    "🧹 Меню змінилося.\n\n"
+    "• Замість «Теми» — дві кнопки: «📚 Слова», там і ваші слова, та «🧠 Граматика», там і ваші помилки.\n"
+    "• Усе для іспиту зібрано в «🎓 Іспит B2»: письмо, подкасти, слова.\n"
     "• «Як сказати?» більше не потрібна: просто напишіть фразу — перекладу природною українською."
 )
 
 PROMPTS = {
-    CHECK: "✍️ Надішліть текст українською — перевірю й поясню до трьох головних помилок.\n"
-    "Готуєтеся до іспиту B2? Дам завдання й оціню лист за критеріями іспиту.",
+    CHECK: "✍️ Надішліть текст українською — перевірю й поясню до трьох головних помилок.",
     EXPLAIN: "📖 Надішліть слово або короткий вислів — поясню значення українською.",
     REMEMBER: "📌 Надішліть слово або фразу — перекладу і додам у «Мої слова».",
 }
@@ -54,26 +59,26 @@ def modes_keyboard() -> ReplyKeyboardMarkup:
 
 
 async def select_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: str) -> None:
-    if mode == TOPICS:
-        from bot.handlers.topics import show_menu
+    if mode in {WORDS, GRAMMAR}:
+        from bot.handlers.topics import cmd_grammar, cmd_words
 
-        await show_menu(update, context)
+        await (cmd_words if mode == WORDS else cmd_grammar)(update, context)
+        return
+    if mode == EXAM:
+        from bot.handlers.exam import show_exam
+
+        await show_exam(update, context)
         return
     if mode == CHECK and not services(context).correction.enabled:
         await update.effective_message.reply_text("🔒 Перевірка тексту зараз вимкнена.")
         return
     context.user_data[MODE_KEY] = mode
-    markup = None
-    if mode == CHECK:
-        from bot.handlers.letters import open_button
-
-        markup = InlineKeyboardMarkup([[open_button()]])
-    await update.effective_message.reply_text(PROMPTS[mode], reply_markup=markup)
+    await update.effective_message.reply_text(PROMPTS[mode])
 
 
 async def cmd_moved(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/review, /practice and the buttons of the old keyboard: the new
-    keyboard, then the topics."""
+    keyboard, then both kinds of practice."""
     from bot.handlers.topics import show_menu
 
     await update.effective_message.reply_text(MENU_CHANGED, reply_markup=modes_keyboard())
@@ -82,7 +87,7 @@ async def cmd_moved(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def on_moved_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Buttons under cards sent before /review and /practice were removed."""
-    await update.callback_query.answer("Цю вправу перенесено в «Теми»: /topics")
+    await update.callback_query.answer("Цю вправу перенесено в «Слова» і «Граматику»: /topics")
 
 
 async def cmd_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -186,7 +191,7 @@ async def show_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     for i, c in enumerate(items, 1):
         lines.append(f"{i}. <s>{esc_line(c.original)}</s> → <b>{esc_line(c.replacement)}</b>")
         lines.append(f"   <i>{esc_line(c.explanation)}</i>")
-    lines += ["", "🎯 Потренувати: /topics → «🗂 Мої помилки»"]
+    lines += ["", "🎯 Потренувати: /grammar → «🗂 Мої помилки»"]
     await reply_html(update.effective_message, "\n".join(lines))
 
 

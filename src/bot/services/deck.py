@@ -5,11 +5,11 @@ the new cards with their own first day (send days from tomorrow, at most
 NEW_PER_DAY new cards each) and uploads the result.
 A whole handout can give dozens of cards. Only the first TO_CHAT_PER_BATCH
 of each batch go to the class chat; the rest get T ids and no date, drip.py
-skips them, and they are practised in 📚 Теми only. A grammar section (the
+skips them, and they are practised in the bot only. A grammar section (the
 whole rule and its exercises, see services/grammar.py) always gets a T id:
-it is for 📚 Теми and never for the chat, and /repeat does not copy it there. A dated card does not
-depend on its place in the deck, so new cards go out the next day even when
-the old undated queue has already run out.
+it is for practice in the bot and never for the chat, and /repeat does not copy
+it there. A dated card does not depend on its place in the deck, so new cards
+go out the next day even when the old undated queue has already run out.
 Card text from the model is not written to SQLite; only the ids of the
 last batch are kept, so /deck_undo can remove them.
 """
@@ -208,7 +208,7 @@ class Added:
     first_day: date | None
     last_day: date | None
     total: int
-    topic_only: tuple[str, ...] = ()  # cards for 📚 Теми only, sections included
+    topic_only: tuple[str, ...] = ()  # cards for practice in the bot only, sections included
     topic: str = ""
     sections: tuple[SectionNote, ...] = ()
 
@@ -325,7 +325,7 @@ class DeckEditor:
 
     async def put_words(self, text: str) -> tuple[dict[str, int], int]:
         """Write ready lists of words (one or several, separated by lines of
-        dashes) into the deck for 📚 Теми only: T ids, never the class chat.
+        dashes) into the deck for practice in the bot only: T ids, never the class chat.
 
         A word the deck already has, in any topic, is left as it is. Returns
         (how many new words in each topic, how many were already there)."""
@@ -404,7 +404,7 @@ class DeckEditor:
         """Copy cards into the deck again as repeats, shuffled, one a send day
         from tomorrow. `ids` holds card ids (R14) and/or hashtags (#відмінки):
         a hashtag picks every card that carries it, except earlier repeats.
-        Grammar sections are for 📚 Теми only and are never copied: a hashtag
+        Grammar sections are for practice in the bot only and are never copied: a hashtag
         skips them, an id is reported back as not found.
         Returns (what was added, ids or tags not found)."""
         async with self._lock:

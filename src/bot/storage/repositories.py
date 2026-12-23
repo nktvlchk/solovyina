@@ -93,7 +93,7 @@ _CARD_COLUMNS = "id, kind, ask, front, back, note, source_key"
 
 
 class CardsRepository:
-    """One deck per user, practised in 📚 Теми. Mistake cards mirror confirmed
+    """One deck per user, practised in the bot. Mistake cards mirror confirmed
     corrections; word cards are added only when the user asks to remember
     something. Progress lives in quiz_progress; the table's scheduling columns
     are left over from /review and no longer used."""
@@ -789,6 +789,7 @@ class AnalyticsRepository:
             "check",
             "letter",
             "listen",
+            "exam",
             "feedback",
             "tts",
             "mistakes",

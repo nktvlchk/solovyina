@@ -1,11 +1,15 @@
-"""📚 Теми: one-tap quizzes by topic, in a private chat. The heart of the bot.
+"""📚 Слова and 🧠 Граматика: one-tap quizzes by topic, in a private chat.
+The heart of the bot.
 
-Three kinds of material in one menu:
-  * «Мої слова» and «Мої помилки»: the user's own cards, open to everyone;
-  * «Слова»: the vocabulary of the class deck, by topic;
-  * «Граматика»: the rules and grammar sections of the class deck, by topic,
-    the cases one level deeper. A topic page offers practice and the rules
-    themselves to read: a section's rule in parts, about a phone screen each.
+Two pages, each with a button on the keyboard:
+  * «Слова»: the user's own words («Мої слова», open to everyone) and the
+    vocabulary of the class deck, by topic;
+  * «Граматика»: the user's own mistakes («Мої помилки», open to everyone) and
+    the rules and grammar sections of the class deck, by topic, the cases one
+    level deeper. A topic page offers practice and the rules themselves to
+    read: a section's rule in parts, about a phone screen each.
+/topics, the link from the class chat and the menus of older versions open a
+short menu with both.
 
 The class deck holds the teacher's material, so its sections are shown to
 admins, teachers and members of the class chat (DRIP_CHAT_ID) only. Membership
@@ -30,7 +34,6 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
-from bot.handlers import listening
 from bot.handlers.util import command_text, has_real_user, is_private, reply_html, services, track, user_id
 from bot.services import grammar
 from bot.services.deck import DeckError, load_cards
@@ -85,11 +88,26 @@ SECTIONS = {  # icon, name
     OWN_WORDS: ("📌", "Мої слова"),
     OWN_MISTAKES: ("🗂", "Мої помилки"),
 }
+# The page each section is on, and the user's own section on that page.
+HOME = {WORDS: WORDS, OWN_WORDS: WORDS, GRAMMAR: GRAMMAR, OWN_MISTAKES: GRAMMAR}
+OWN = {WORDS: OWN_WORDS, GRAMMAR: OWN_MISTAKES}
 
+_EMPTY = {
+    WORDS: (
+        "📚 <b>Слова</b>\n\n"
+        "Поки що порожньо. Напишіть боту слово чи фразу і натисніть «📌 Запам'ятати» — "
+        "зможете тренувати їх тут."
+    ),
+    GRAMMAR: (
+        "🧠 <b>Граматика</b>\n\n"
+        "Поки що порожньо. Надішліть текст через «✍️ Перевір мене» і позначте виправлення "
+        "кнопкою «✅ Це помилка» — зможете тренувати їх тут."
+    ),
+}
 _WELCOME = (
-    "📚 <b>Теми</b>\n\n"
+    "🎯 <b>Тренування</b>\n\n"
     "Тут тренують слова й помилки: питання, відповідь одним дотиком, прогрес.\n\n"
-    "Поки що порожньо. Теми з'являться самі:\n"
+    "Поки що порожньо. Усе з'явиться саме:\n"
     "• 📌 <b>Мої слова</b> — напишіть боту слово чи фразу і натисніть «📌 Запам'ятати»;\n"
     "• 🗂 <b>Мої помилки</b> — надішліть текст через «✍️ Перевір мене» "
     "і позначте виправлення кнопкою «✅ Це помилка»."
@@ -253,41 +271,85 @@ def _counted(scope: Scope, items: list[Item], stats: dict) -> str:
     return f"{_short(scope)} · {done}/{total}" if total else _short(scope)
 
 
+def counted_button(scope: Scope, items: list[Item], stats: dict) -> InlineKeyboardButton:
+    """A topic with its progress; a tap opens it."""
+    return _button(_counted(scope, items, stats), f"tq:o:{scope.id}")
+
+
 def _grid(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
     width = 2 if len(buttons) >= TWO_COLUMNS_FROM else 1
     return [buttons[i : i + width] for i in range(0, len(buttons), width)]
 
 
+def _intro(svc, uid: int, found: Shelf) -> list[str]:
+    """Under the title: hello again, a deck that did not load, the week."""
+    lines = []
+    if is_returning(svc.activity.last_day(uid), _today(svc)):
+        lines += ["👋 З поверненням! Почнемо з легкого.", ""]
+    if found.failed:
+        lines += [_DECK_FAILED, ""]
+    return [*lines, esc_line(week_line(svc, uid))]
+
+
 async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool = False) -> None:
+    """/topics: words or grammar, or everything mixed."""
     context.user_data.pop(SESSION, None)
     svc = services(context)
     uid = user_id(update)
     found = await shelf(update, context)
     track(update, context, "topics", detail=None if found.items else "empty")
-    if not found.items and not found.rules:
-        markup = InlineKeyboardMarkup([[listening.open_button()]])
-        await _show(update, _DECK_FAILED if found.failed else _WELCOME, markup=markup, edit=edit)
+    everything = [*found.items, *found.rules]
+    if not everything:
+        await _show(update, _DECK_FAILED if found.failed else _WELCOME, edit=edit)
         return
     stats = svc.quiz_progress.stats(uid)
-    everything = [*found.items, *found.rules]
-    sections = [
-        Scope(name)
-        for name in (WORDS, GRAMMAR, OWN_WORDS, OWN_MISTAKES)
-        if any(item.section == name for item in everything)
-    ]
-    rows = [[_button(_counted(scope, found.items, stats), f"tq:o:{scope.id}")] for scope in sections]
-    if len(sections) > 1:
+    rows = []
+    for name in (WORDS, GRAMMAR):
+        if any(HOME[item.section] == name for item in everything):
+            done, total = progress([item for item in found.items if HOME[item.section] == name], stats)
+            count = f" · {done}/{total}" if total else ""
+            rows.append([_button(f"{_short(Scope(name))}{count}", f"tq:o:{Scope(name).id}")])
+    if len(rows) > 1:
         rows.append([_button(_short(Scope()), f"tq:p:{Scope().id}")])
-    rows.append([listening.open_button()])
-    lines = ["📚 <b>Теми</b>", ""]
-    if is_returning(svc.activity.last_day(uid), _today(svc)):
-        lines += ["👋 З поверненням! Почнемо з легкого.", ""]
-    if found.failed:
-        lines += [_DECK_FAILED, ""]
+    lines = ["🎯 <b>Тренування</b>", "", *_intro(svc, uid, found)]
+    await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=edit)
+
+
+async def show_section(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    name: str,
+    *,
+    edit: bool = False,
+    found: Shelf | None = None,
+) -> None:
+    """The page of «Слова» or «Граматика»: the user's own cards, then the class topics."""
+    context.user_data.pop(SESSION, None)
+    svc = services(context)
+    uid = user_id(update)
+    found = found or await shelf(update, context)
+    own, lessons = Scope(OWN[name]), Scope(name)
+    here = [item for item in [*found.rules, *found.items] if HOME[item.section] == name]
+    track(update, context, "topics", detail=None if here else "empty")
+    if not here:
+        await _show(update, _DECK_FAILED if found.failed else _EMPTY[name], edit=edit)
+        return
+    stats = svc.quiz_progress.stats(uid)
+    rows = []
+    if any(own.has(item) for item in here):
+        rows.append([counted_button(own, found.items, stats)])
+    inner = subtopics(lessons, here)[:MAX_TOPICS]
+    rows += _grid([counted_button(child, found.items, stats) for child in inner])
+    pool = [item for item in found.items if lessons.has(item)]
+    if pool:
+        rows.append([_button("🔀 Усе впереміш", f"tq:p:{lessons.id}")])
+    lines = [f"{SECTIONS[name][0]} <b>{SECTIONS[name][1]}</b>", "", *_intro(svc, uid, found)]
+    if pool:
+        done, total = progress(pool, stats)
+        lines += ["", f"{bar(score(pool, stats))} засвоєно {done}/{total}"]
     lines += [
-        esc_line(week_line(svc, uid)),
         "",
-        f"Питання йдуть по колу без повторів, по {SESSION_SIZE} за підхід; відповідь — одним дотиком. "
+        f"Оберіть тему. Питання йдуть по колу без повторів, по {SESSION_SIZE} за підхід. "
         "Числа — скільки вже засвоєно (двічі поспіль вірно).",
     ]
     await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=edit)
@@ -297,18 +359,29 @@ async def cmd_topics(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await show_menu(update, context)
 
 
+async def cmd_words(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await show_section(update, context, WORDS)
+
+
+async def cmd_grammar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await show_section(update, context, GRAMMAR)
+
+
 async def open_scope(update: Update, context: ContextTypes.DEFAULT_TYPE, scope: Scope, found: Shelf) -> None:
     """A tap on a section or a topic. Words start at once; a list or a
     grammar topic opens its page."""
     if scope.section == OWN_WORDS or (scope.section == WORDS and scope.path):
         await start_session(update, context, scope, edit=True)
         return
+    if not scope.path and scope.section in OWN:
+        await show_section(update, context, scope.section, edit=True, found=found)
+        return
     svc = services(context)
     stats = svc.quiz_progress.stats(user_id(update))
     inner = subtopics(scope, [*found.rules, *found.items])[:MAX_TOPICS]
     pool = [item for item in found.items if scope.has(item)]
     rules = [rule for rule in found.rules if scope.has(rule)]
-    rows = _grid([_button(_counted(child, found.items, stats), f"tq:o:{child.id}") for child in inner])
+    rows = _grid([counted_button(child, found.items, stats) for child in inner])
     actions = []
     if pool:
         text = "🔀 Усе впереміш" if inner else "▶️ Тренувати"
@@ -318,8 +391,8 @@ async def open_scope(update: Update, context: ContextTypes.DEFAULT_TYPE, scope: 
         actions.append(_button(text, f"tq:k:{scope.id}:0"))
     if actions:
         rows.append(actions)
-    parent = Scope(scope.section, scope.path[:-1]) if scope.path else None
-    rows.append([_button("⬅️ Назад", f"tq:o:{parent.id}" if parent else "tq:h")])
+    parent = Scope(scope.section, scope.path[:-1]) if scope.path else Scope(HOME[scope.section])
+    rows.append([_button("⬅️ Назад", f"tq:o:{parent.id}")])
     lines = [f"{SECTIONS[scope.section][0]} <b>{esc_line(_name(scope))}</b>"]
     if pool:
         done, total = progress(pool, stats)
@@ -611,7 +684,13 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     if session.get("first_today") and status.done == status.goal:
         lines.append("🎉 Тижневу ціль виконано!")
     track(update, context, "quiz", detail="done")
-    rows = [[_button("🔁 Ще коло" if round_over else "▶️ Далі", "tq:r"), _button("📚 Інша тема", "tq:m")]]
+    home = HOME.get(scope.section)  # None: everything mixed
+    other = (
+        _button(f"{SECTIONS[home][0]} Інша тема", f"tq:m:{Scope(home).id}")
+        if home
+        else _button("📚 Інша тема", "tq:m")
+    )
+    rows = [[_button("🔁 Ще коло" if round_over else "▶️ Далі", "tq:r"), other]]
     if scope.section == GRAMMAR and scope.path:
         rows.append([_button("📖 Правила", f"tq:k:{scope.id}:0")])
     await reply_html(update.effective_message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(rows))
@@ -639,7 +718,7 @@ async def start_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def on_topics_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """tq:a answer · tq:o open · tq:p practise · tq:k rules · tq:r next ·
-    tq:m menu in a new message · tq:h menu in place · tq:new from a reminder."""
+    tq:m[:<section>] menu in a new message · tq:h menu in place · tq:new from a reminder."""
     query = update.callback_query
     if query is None:
         return
@@ -665,6 +744,10 @@ async def on_topics_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     if action == "r" and isinstance(context.user_data.get(LAST), Scope):
         await start_session(update, context, context.user_data[LAST])
+        return
+    if action == "m" and len(parts) == 3:
+        name = next((name for name in OWN if Scope(name).id == parts[2]), WORDS)
+        await show_section(update, context, name)
         return
     if action in {"o", "p", "k"} and len(parts) >= 3:
         found = await shelf(update, context)

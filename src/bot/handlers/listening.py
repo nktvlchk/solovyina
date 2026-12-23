@@ -1,4 +1,4 @@
-"""🎧 Слухати: a topic, then podcast episodes with links (/listen, 📚 Теми).
+"""🎧 Слухати: a topic, then podcast episodes with links (/listen, 🎓 Іспит B2).
 
 Open to everyone: the list holds nothing from the class deck.
 """
@@ -24,16 +24,12 @@ def _button(text: str, data: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text, callback_data=data)
 
 
-def open_button() -> InlineKeyboardButton:
-    return _button("🎧 Слухати", "ls:m")
-
-
 def menu_keyboard() -> InlineKeyboardMarkup:
     buttons = [
         _button(f"{topic.title} · {len(topic.episodes)}", f"ls:t:{topic.id}") for topic in TOPICS.values()
     ]
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "tq:h")]])
+    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
 
 
 def format_episode(episode: Episode) -> str:

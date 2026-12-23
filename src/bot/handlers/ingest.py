@@ -120,7 +120,7 @@ def _section_line(note) -> str:
 
 
 def _added(added) -> str:
-    """The admin's note after a lesson batch: topic, what goes to the chat, what stays in 📚 Теми."""
+    """The admin's note after a lesson batch: topic, what goes to the chat, what stays in the bot."""
     total = len(added.ids) + len(added.topic_only)
     head = f"🗂 Додав {total} {_cards_word(total)}"
     if added.topic:
@@ -134,9 +134,9 @@ def _added(added) -> str:
     lines += [_section_line(note) for note in sections]
     count = len(added.topic_only) - len(sections)
     if sections:
-        lines.append("Розділи граматики — лише в «📚 Теми › Граматика», у чат не йдуть.")
+        lines.append("Розділи граматики — лише в «🧠 Граматика», у чат не йдуть.")
     if count > 0:
-        lines.append(f"Ще {count} — лише в «📚 Теми», у чат не підуть.")
+        lines.append(f"Ще {count} — лише для тренування в боті, у чат не підуть.")
     lines.append("Інша тема: /retag … #тема · Скасувати партію: /deck_undo")
     return "\n".join(lines)
 
@@ -212,7 +212,7 @@ async def _publish(update: Update, context: ContextTypes.DEFAULT_TYPE, drafts, *
         return
     track(update, context, "deck", ok=True, detail="saved")
     if svc.topic_deck is not None:
-        svc.topic_deck.forget()  # new homework shows up in 📚 Теми at once
+        svc.topic_deck.forget()  # new homework shows up in the bot at once
     logger.info(
         "deck added %s cards to the chat and %s topic-only",
         len(added.ids),
@@ -447,7 +447,7 @@ def _words_added(added: dict[str, int], known: int) -> str:
     lines += [f"📚 #{topic}: +{count}" for topic, count in added.items()]
     if known:
         lines.append(f"Ще {known} уже були в деці, їх не чіпав.")
-    lines += ["Слова лише в «📚 Теми › Слова», у чат не йдуть.", "Скасувати додані: /deck_undo"]
+    lines += ["Слова лише в «📚 Слова», у чат не йдуть.", "Скасувати додані: /deck_undo"]
     return "\n".join(lines)
 
 
@@ -482,7 +482,7 @@ async def _put_section(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
     for title, notes in (("🗂 Додав розділи", added), ("🗂 Оновив розділи", updated)):
         if notes:
             lines += [f"{title}: {len(notes)}.", *(_section_line(note) for note in notes)]
-    lines.append("Розділи лише в «📚 Теми › Граматика», у чат не йдуть.")
+    lines.append("Розділи лише в «🧠 Граматика», у чат не йдуть.")
     if updated:
         lines.append("В оновлених номер картки той самий, результати вправ збережено.")
     if added:

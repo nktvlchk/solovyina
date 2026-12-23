@@ -34,7 +34,7 @@ async def on_feedback_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         track(update, context, "feedback", detail=verdict.value)
     text = f"Збережено: {VERDICT_LABELS[verdict]}"
     if changed and verdict is Verdict.ERROR:
-        text += ". Буде в «Темах»"
+        text += ". Буде в «Моїх помилках»"
     await query.answer(text)
     # BadRequest: markup unchanged (same button pressed twice)
     with contextlib.suppress(BadRequest):

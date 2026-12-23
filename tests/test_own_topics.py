@@ -1,4 +1,4 @@
-"""«Мої слова» and «Мої помилки»: the personal deck, practised in 📚 Теми."""
+"""«Мої слова» and «Мої помилки»: the personal deck, practised in 📚 Слова and 🧠 Граматика."""
 
 import random
 
@@ -106,10 +106,15 @@ def test_long_options_are_listed_in_the_text():
 
 
 async def test_new_user_sees_how_topics_fill_up(make_services):
-    update = make_update("📚 Теми", user_id=5)
-    await th.on_text(update, make_context(make_services()))
-    text = update.effective_message.sent[-1]["text"]
-    assert "Запам'ятати" in text and "Це помилка" in text
+    said = {}
+    for text in ("/topics", "📚 Слова", "🧠 Граматика"):
+        update = make_update(text, user_id=5)
+        ctx = make_context(make_services())
+        await (topics.cmd_topics if text == "/topics" else th.on_text)(update, ctx)
+        said[text] = update.effective_message.sent[-1]["text"]
+    assert "Запам'ятати" in said["/topics"] and "Це помилка" in said["/topics"]
+    assert "Запам'ятати" in said["📚 Слова"] and "Це помилка" not in said["📚 Слова"]
+    assert "Це помилка" in said["🧠 Граматика"] and "Запам'ятати" not in said["🧠 Граматика"]
 
 
 async def test_saved_word_is_practised_by_anyone(make_services):
@@ -120,7 +125,10 @@ async def test_saved_word_is_practised_by_anyone(make_services):
     assert "Мої слова" in saved.effective_message.sent[-1]["text"]
     menu = make_update("/topics", user_id=5)
     await topics.cmd_topics(menu, ctx)
-    assert _labels(menu.effective_message.sent[-1]) == ["📌 Мої слова · 0/1", "🎧 Слухати"]
+    assert _labels(menu.effective_message.sent[-1]) == ["📚 Слова · 0/1"]
+    page = make_update("/words", user_id=5)
+    await topics.cmd_words(page, ctx)
+    assert _labels(page.effective_message.sent[-1]) == ["📌 Мої слова · 0/1"]
     svc.db.execute("UPDATE cards SET updated_at = datetime('now', '-170 days')")
     await _tap(ctx, f"tq:o:{Scope(OWN_WORDS).id}", user_id=5)
     session = ctx.user_data[topics.SESSION]

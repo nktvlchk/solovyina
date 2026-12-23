@@ -447,7 +447,7 @@ async def test_learn_mode_takes_the_next_message_and_a_button_cancels_it(make_se
     old = make_update("💬 Як сказати?", user_id=5)
     await translation.on_text(old, ctx)
     assert ingest.LEARN_KEY not in ctx.user_data and llm.calls == ["lesson"]
-    assert "Меню стало простішим" in old.effective_message.sent[0]["text"]
+    assert "Меню змінилося" in old.effective_message.sent[0]["text"]
 
 
 async def test_missing_deck_tells_the_admin_and_stays_quiet_in_the_class(make_services):

@@ -10,7 +10,7 @@ Cards with ids starting with `T` (`<!-- T001 -->`) are for the bot's topic
 practice only: drip.py never sends them.
 
 A grammar section (the last card below, tag `#розділ`) holds a whole rule and
-its exercises for «📚 Теми › Граматика». drip.py never sends it, whatever its
+its exercises for «🧠 Граматика». drip.py never sends it, whatever its
 id; the bot gives it a `T` id. Its parts:
 
 * `📘 Title` on the first line;
