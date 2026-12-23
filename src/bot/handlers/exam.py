@@ -1,6 +1,7 @@
 """🎓 Іспит B2: everything for the telc B2 exam on one page (/exam).
 
-Writing and listening are open to everyone. The words come from the class
+Writing, speaking and listening are open to everyone (speaking needs a key for
+speech recognition). The words come from the class
 deck, so only those who may see the deck get that button.
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from bot.handlers.speaking import available
 from bot.handlers.topics import counted_button, shelf
 from bot.handlers.util import reply_html, services, track, user_id
 from bot.services.topics import WORDS, Item, Scope
@@ -17,6 +19,7 @@ from bot.services.topics import WORDS, Item, Scope
 WORD_TOPICS = ("сполучні_слова", "діловий_лист", "робота", "екологія", "суспільство")
 
 WRITING = "✉️ <b>Письмо</b> — завдання у форматі іспиту й оцінка вашого тексту за його критеріями."
+SPEAKING = "🎙 <b>Говоріння</b> — тема, ваше голосове, розшифровка й оцінка."
 LISTENING = "🎧 <b>Слухати</b> — подкасти повільною українською за темами."
 VOCABULARY = "📚 <b>Слова для іспиту</b> — зв'язки, діловий лист, робота, екологія, суспільство."
 WORDS_PAGE = (
@@ -42,6 +45,9 @@ async def show_exam(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit:
     if services(context).correction.enabled:
         lines.append(WRITING)
         rows.append([_button("✉️ Письмо", "lt:m")])
+    if available(services(context)):
+        lines.append(SPEAKING)
+        rows.append([_button("🎙 Говоріння", "sp:m")])
     lines.append(LISTENING)
     rows.append([_button("🎧 Слухати", "ls:m")])
     if word_scopes((await shelf(update, context)).items):

@@ -6,7 +6,7 @@ import logging
 import re
 
 _TOKEN_RE = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{20,}")
-_KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}")
+_KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}|\bsk_[A-Za-z0-9]{20,}")
 
 
 def redact(text: str) -> str:
@@ -21,7 +21,7 @@ class RedactingFormatter(logging.Formatter):
 
 
 class RedactSecretsFilter(logging.Filter):
-    """Masks anything that looks like a Telegram token or Anthropic key."""
+    """Masks anything that looks like a Telegram token or an API key."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()

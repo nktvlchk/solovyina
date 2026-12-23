@@ -121,6 +121,11 @@ class Settings:
     telegram_bot_token: str = field(repr=False)
     anthropic_api_key: str | None = field(default=None, repr=False)
     google_translate_api_key: str | None = field(default=None, repr=False)
+    # Speech to text for «Говоріння»; without the key the section is hidden.
+    elevenlabs_api_key: str | None = field(default=None, repr=False)
+    elevenlabs_model: str = "scribe_v3"
+    speech_daily_minutes: int = 30
+    speech_user_daily_minutes: int = 15
     admin_ids: frozenset[int] = frozenset()
     database_path: Path = Path("data/runtime/bot.sqlite3")
     dictionary_path: Path = DEFAULT_DICTIONARY
@@ -179,6 +184,12 @@ class Settings:
             telegram_bot_token=token,
             anthropic_api_key=(env.get("ANTHROPIC_API_KEY") or "").strip() or None,
             google_translate_api_key=(env.get("GOOGLE_TRANSLATE_API_KEY") or "").strip() or None,
+            elevenlabs_api_key=(env.get("ELEVENLABS_API_KEY") or "").strip() or None,
+            elevenlabs_model=(env.get("ELEVENLABS_MODEL") or "scribe_v3").strip(),
+            speech_daily_minutes=_int("SPEECH_DAILY_MINUTES", env.get("SPEECH_DAILY_MINUTES"), 30),
+            speech_user_daily_minutes=_int(
+                "SPEECH_USER_DAILY_MINUTES", env.get("SPEECH_USER_DAILY_MINUTES"), 15, 1
+            ),
             admin_ids=_admin_ids(env.get("ADMIN_IDS")),
             database_path=Path(env.get("DATABASE_PATH") or "data/runtime/bot.sqlite3"),
             dictionary_path=Path(env.get("DICTIONARY_PATH") or DEFAULT_DICTIONARY),

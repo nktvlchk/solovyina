@@ -1,4 +1,5 @@
-"""Abuse and cost limits: per-user rate, global concurrency, daily LLM budget."""
+"""Abuse and cost limits: per-user rate, global concurrency, daily budgets of the
+paid services (model calls, seconds of speech)."""
 
 from __future__ import annotations
 
@@ -46,23 +47,55 @@ class LlmBudget:
         self._per_user: dict[int, int] = {}
         self._per_user_day = ""
 
+    def has_room(self, user_id: int | None = None) -> bool:
+        day = today()
+        if day != self._per_user_day:
+            self._per_user, self._per_user_day = {}, day
+        if (
+            user_id is not None
+            and self.user_daily_limit is not None
+            and self._per_user.get(user_id, 0) >= self.user_daily_limit
+        ):
+            return False
+        return self.metrics.count(self.METRIC) < self.daily_limit
+
     async def try_consume(self, user_id: int | None = None) -> bool:
         async with self._lock:
-            day = today()
-            if day != self._per_user_day:
-                self._per_user, self._per_user_day = {}, day
-            if (
-                user_id is not None
-                and self.user_daily_limit is not None
-                and self._per_user.get(user_id, 0) >= self.user_daily_limit
-            ):
-                return False
-            if self.metrics.count(self.METRIC) >= self.daily_limit:
+            if not self.has_room(user_id):
                 return False
             self.metrics.incr(self.METRIC)
             if user_id is not None:
                 self._per_user[user_id] = self._per_user.get(user_id, 0) + 1
             return True
+
+
+class SpeechBudget:
+    """Daily cap on recognised speech, in seconds. The total is persisted, the
+    share of each user stays in memory (reset daily and on restart)."""
+
+    METRIC = "speech.seconds"
+
+    def __init__(self, metrics: MetricsRepository, daily_seconds: int, user_daily_seconds: int):
+        self.metrics = metrics
+        self.daily_seconds = daily_seconds
+        self.user_daily_seconds = user_daily_seconds
+        self._per_user: dict[int, int] = {}
+        self._day = ""
+
+    def _used(self, user_id: int) -> int:
+        if today() != self._day:
+            self._per_user, self._day = {}, today()
+        return self._per_user.get(user_id, 0)
+
+    def has_room(self, user_id: int, seconds: int) -> bool:
+        return (
+            self._used(user_id) + seconds <= self.user_daily_seconds
+            and self.metrics.total(self.METRIC) + seconds <= self.daily_seconds
+        )
+
+    def spend(self, user_id: int, seconds: int) -> None:
+        self._per_user[user_id] = self._used(user_id) + seconds
+        self.metrics.incr(self.METRIC, seconds)
 
 
 class ConcurrencyLimiter:

@@ -28,6 +28,7 @@ from bot.handlers import (
     progress,
     remember,
     reminders,
+    speaking,
     topics,
     translation,
 )
@@ -60,6 +61,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("direction", translation.cmd_direction, filters=PRIVATE))
     app.add_handler(CommandHandler("check", correction.cmd_check, filters=ANY_CHAT))
     app.add_handler(CommandHandler("letter", letters.cmd_letter, filters=PRIVATE))
+    app.add_handler(CommandHandler("speak", speaking.cmd_speak, filters=PRIVATE))
     app.add_handler(CommandHandler("listen", listening.cmd_listen, filters=PRIVATE))
     app.add_handler(CommandHandler("explain", modes.cmd_explain, filters=ANY_CHAT))
     app.add_handler(CommandHandler("del", admin.cmd_delete_bot_message, filters=ANY_CHAT))
@@ -95,6 +97,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(translation.on_tts_callback, pattern=r"^tts:"))
     app.add_handler(CallbackQueryHandler(feedback.on_feedback_callback, pattern=r"^fb:"))
     app.add_handler(CallbackQueryHandler(letters.on_letter_callback, pattern=r"^lt:"))
+    app.add_handler(CallbackQueryHandler(speaking.on_speaking_callback, pattern=r"^sp:"))
     app.add_handler(CallbackQueryHandler(exam.on_exam_callback, pattern=r"^ex:"))
     app.add_handler(CallbackQueryHandler(listening.on_listen_callback, pattern=r"^ls:"))
     app.add_handler(CallbackQueryHandler(bugs.on_report_callback, pattern=r"^bug:"))
@@ -106,6 +109,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(ingest.on_forward_callback, pattern=r"^lsn:"))
 
     app.add_handler(MessageHandler(PRIVATE & filters.PHOTO, picture.on_photo))
+    app.add_handler(MessageHandler(PRIVATE & filters.VOICE, speaking.on_voice))
     app.add_handler(MessageHandler(PRIVATE & filters.Document.ALL, ingest.on_private_document))
     app.add_handler(
         MessageHandler(

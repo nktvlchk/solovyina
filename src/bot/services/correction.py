@@ -6,10 +6,12 @@ import logging
 import time
 
 from bot.models.correction import CheckResult, ParseError, parse_check_response
-from bot.providers.anthropic import CHECK_PROMPT_VERSION, LETTER_PROMPT_VERSION
+from bot.providers.anthropic import CHECK_PROMPT_VERSION, LETTER_PROMPT_VERSION, SPEECH_PROMPT_VERSION
 from bot.providers.base import ProviderError
 from bot.services.letters import LetterReview, Task, parse_letter_review, task_prompt
 from bot.services.limits import LlmBudget
+from bot.services.speaking import Speech, SpeechReview, parse_speech_review, speech_prompt
+from bot.services.speaking import Task as SpeakingTask
 from bot.storage.repositories import CorrectionsRepository, MetricsRepository
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,10 @@ class CorrectionService:
     @property
     def enabled(self) -> bool:
         return self.llm is not None
+
+    def has_room(self, user_id: int) -> bool:
+        """Is there a model call left for today? Asked before something that costs money too."""
+        return self.budget is not None and self.budget.has_room(user_id)
 
     async def check(self, user_id: int, text: str) -> CheckResult:
         if self.llm is None or self.budget is None:
@@ -72,26 +78,50 @@ class CorrectionService:
             )
 
     async def review_letter(self, user_id: int, task: Task, text: str) -> LetterReview:
-        """Grades a B2 text. The stronger model first; if it fails or its answer
-        cannot be read, the usual one."""
+        """Grades a B2 text."""
+        prompt = task_prompt(task, text)
+        return await self._review(
+            user_id,
+            "letter",
+            LETTER_PROMPT_VERSION,
+            text,
+            lambda careful: self.llm.review_letter(prompt, careful),
+            lambda raw: parse_letter_review(raw, task, text),
+        )
+
+    async def review_speech(self, user_id: int, task: SpeakingTask, speech: Speech) -> SpeechReview:
+        """Grades a B2 monologue by its transcript."""
+        prompt = speech_prompt(task, speech)
+        return await self._review(
+            user_id,
+            "speaking",
+            SPEECH_PROMPT_VERSION,
+            speech.text,
+            lambda careful: self.llm.review_speech(prompt, careful),
+            lambda raw: parse_speech_review(raw, task, speech),
+        )
+
+    async def _review(self, user_id: int, kind: str, version: str, text: str, ask, parse):
+        """The stronger model first; if it fails or its answer cannot be read,
+        the usual one."""
         if self.llm is None or self.budget is None:
             raise CheckUnavailable("disabled")
         if not await self.budget.try_consume(user_id):
             raise CheckUnavailable("budget")
         started = time.monotonic()
-        prompt, reason = task_prompt(task, text), "provider"
+        reason = "provider"
         for careful in (True, False):
             try:
-                review = parse_letter_review(await self.llm.review_letter(prompt, careful), task, text)
+                review = parse(await ask(careful))
             except ProviderError:
                 self.metrics.incr("provider_error.llm")
                 reason = "provider"
             except ParseError as exc:
-                logger.warning("letter: model output rejected (%s)", exc)
+                logger.warning("%s: model output rejected (%s)", kind, exc)
                 self.metrics.incr("provider_error.llm_parse")
                 reason = "parse"
             else:
                 self.metrics.incr("source.llm", int((time.monotonic() - started) * 1000))
-                self._store(user_id, review.check, text, LETTER_PROMPT_VERSION)
+                self._store(user_id, review.check, text, version)
                 return review
         raise CheckUnavailable(reason)

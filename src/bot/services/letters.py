@@ -274,7 +274,7 @@ def form_grade(grades: list[str]) -> str:
     return "B" if sum(grade in "AB" for grade in grades) >= 3 else "C"
 
 
-def _mark(data) -> Mark:
+def parse_mark(data) -> Mark:
     if not isinstance(data, dict):
         raise ParseError("a grade is missing")
     grade = str(data.get("grade", "")).strip().upper()
@@ -296,7 +296,7 @@ def parse_letter_review(raw: str, task: Task, text: str) -> LetterReview:
         if status not in STATUSES:
             raise ParseError("unknown status of a point")
         points.append(PointMark(point, status, str(item.get("comment") or "").strip()[:300]))
-    task_mark = _mark(data.get("task"))
+    task_mark = parse_mark(data.get("task"))
     limit = coverage_grade([point.status for point in points])
     task_mark = Mark(worst(task_mark.grade, limit), task_mark.comment)
 
@@ -305,7 +305,7 @@ def parse_letter_review(raw: str, task: Task, text: str) -> LetterReview:
         marks = data.get("form")
         if not isinstance(marks, dict):
             raise ParseError("form is missing")
-        parts = {name: _mark(marks.get(name)) for name in FORM}
+        parts = {name: parse_mark(marks.get(name)) for name in FORM}
         if words < task.part.min_words:
             layout = parts["layout"]
             parts["layout"] = Mark(worst(layout.grade, "B"), layout.comment)
@@ -319,7 +319,7 @@ def parse_letter_review(raw: str, task: Task, text: str) -> LetterReview:
         words=words,
         points=tuple(points),
         task=task_mark,
-        accuracy=_mark(data.get("accuracy")),
+        accuracy=parse_mark(data.get("accuracy")),
         form=form,
         form_parts=parts,
         advice=tuple(advice[:MAX_ADVICE]),
