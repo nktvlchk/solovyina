@@ -213,7 +213,9 @@ def format_review(task: Task, review: LetterReview) -> str:
     if review.accuracy.comment:
         lines.append(esc_line(review.accuracy.comment))
     if review.advice:
-        lines += ["", "<b>Що підніме оцінку</b>"]
+        grades = [mark.grade for mark in (review.task, review.form, review.accuracy) if mark is not None]
+        heading = "Що ще можна покращити" if set(grades) == {"A"} else "Що підніме оцінку"
+        lines += ["", f"<b>{heading}</b>"]
         lines += [f"{index}. {esc_line(line)}" for index, line in enumerate(review.advice, 1)]
     lines += ["", f"<i>{LEGEND}</i>"]
     return "\n".join(lines)

@@ -148,14 +148,8 @@ RULE_HOME = {
 # not say. 📖 Правила skips them when the topic has a section. They stay in the
 # deck, because the class chat still gets them by their place in the queue, and
 # their example pairs are still asked.
-REPEATED_RULES = frozenset(
-    f"R{number:02}"
-    for number in (
-        *(9, 11, 12, 14, 15, 17, 18, 20, 28, 29, 30, 31, 32, 33, 35, 37, 38, 41, 42, 47, 48),
-        *(51, 52, 53, 56, 57, 59, 64, 65, 67, 68, 69, 70, 71, 73, 74, 76, 77, 79, 80, 82, 83),
-        *(85, 88, 89, 90, 93, 94, 95, 97, 98, 99, 106, 111, 112, 116, 117, 118),
-    )
-)
+_OWN_TEXT = {2, 60, 61, 62, 63, 87, 96, 107, 108, 109, 110}  # not in the sections, or not quite the same
+REPEATED_RULES = frozenset(f"R{number:02}" for number in range(3, 128) if number not in _OWN_TEXT)
 
 
 def topic_name(tag: str) -> str:
