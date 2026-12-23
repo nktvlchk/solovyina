@@ -398,9 +398,10 @@ async def test_the_section_is_on_the_exam_page_only_with_a_key(ready, make_servi
     update = make_update("/exam", user_id=9)
     await exam.cmd_exam(update, ready.ctx)
     assert labels(update.effective_message.sent[0]["reply_markup"]) == [
+        "📰 Читання",
+        "🎧 Слухати",
         "✉️ Письмо",
         "🎙 Говоріння",
-        "🎧 Слухати",
     ]
     ctx = make_context(make_services(llm=FakeLLM(), ANTHROPIC_API_KEY="k"))
     for handler, text in ((sh.cmd_speak, "вимкнене"), (sh.on_voice, "не розпізнаю")):

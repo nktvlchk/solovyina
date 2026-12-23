@@ -1,6 +1,6 @@
 """🎓 Іспит B2: everything for the telc B2 exam on one page (/exam).
 
-Writing, speaking and listening are open to everyone (speaking needs a key for
+Reading, listening, writing and speaking are open to everyone (speaking needs a key for
 speech recognition). The words come from the class
 deck, so only those who may see the deck get that button.
 """
@@ -18,6 +18,7 @@ from bot.services.topics import WORDS, Item, Scope
 # Topics of «Слова» that help with the writing and speaking parts.
 WORD_TOPICS = ("сполучні_слова", "діловий_лист", "робота", "екологія", "суспільство")
 
+READING = "📰 <b>Читання</b> — тексти й запитання у форматі іспиту."
 WRITING = "✉️ <b>Письмо</b> — завдання у форматі іспиту й оцінка вашого тексту за його критеріями."
 SPEAKING = "🎙 <b>Говоріння</b> — тема, ваше голосове, розшифровка й оцінка."
 LISTENING = "🎧 <b>Слухати</b> — подкасти повільною українською за темами."
@@ -41,15 +42,14 @@ def word_scopes(items: list[Item]) -> list[Scope]:
 async def show_exam(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool = False) -> None:
     track(update, context, "exam")
     lines = ["🎓 <b>Іспит B2</b>", "", "Підготовка до telc Ukrainisch B2.", ""]
-    rows = []
+    rows = [[_button("📰 Читання", "rd:m")], [_button("🎧 Слухати", "ls:m")]]
+    lines += [READING, LISTENING]
     if services(context).correction.enabled:
         lines.append(WRITING)
         rows.append([_button("✉️ Письмо", "lt:m")])
     if available(services(context)):
         lines.append(SPEAKING)
         rows.append([_button("🎙 Говоріння", "sp:m")])
-    lines.append(LISTENING)
-    rows.append([_button("🎧 Слухати", "ls:m")])
     if word_scopes((await shelf(update, context)).items):
         lines.append(VOCABULARY)
         rows.append([_button("📚 Слова для іспиту", "ex:w")])

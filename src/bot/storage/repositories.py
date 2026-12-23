@@ -797,6 +797,7 @@ class AnalyticsRepository:
             "check",
             "letter",
             "speaking",
+            "reading",
             "listen",
             "exam",
             "feedback",
