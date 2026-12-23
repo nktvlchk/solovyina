@@ -554,7 +554,7 @@ class BugReportsRepository:
     deletes the report.
     """
 
-    FEATURES = frozenset({"translate", "say", "explain", "photo", "check"})
+    FEATURES = frozenset({"translate", "say", "explain", "photo", "check", "letter"})
     STATUSES = frozenset({"open", "done"})
     TEXT_LIMIT = 4000
     COMMENT_LIMIT = 1000
@@ -787,6 +787,7 @@ class AnalyticsRepository:
             "explain",
             "photo",
             "check",
+            "letter",
             "feedback",
             "tts",
             "mistakes",

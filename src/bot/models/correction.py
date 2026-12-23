@@ -66,9 +66,8 @@ def new_short_id() -> str:
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
-def parse_check_response(raw: str, source_text: str) -> CheckResult:
-    """Validate model JSON. Drops corrections that are not grounded in the
-    user's text or that change nothing; caps the number of explanations."""
+def load_json_object(raw: str) -> dict:
+    """The JSON object in the model's answer, with or without a code fence."""
     if not raw or not raw.strip():
         raise ParseError("empty response")
     cleaned = _FENCE_RE.sub("", raw.strip())
@@ -81,6 +80,13 @@ def parse_check_response(raw: str, source_text: str) -> CheckResult:
         raise ParseError("invalid JSON") from exc
     if not isinstance(data, dict):
         raise ParseError("top level is not an object")
+    return data
+
+
+def parse_check_response(raw: str, source_text: str, limit: int = MAX_CORRECTIONS) -> CheckResult:
+    """Validate model JSON. Drops corrections that are not grounded in the
+    user's text or that change nothing; caps the number of explanations."""
+    data = load_json_object(raw)
 
     corrected = data.get("corrected_text")
     items = data.get("corrections", [])
@@ -133,6 +139,6 @@ def parse_check_response(raw: str, source_text: str) -> CheckResult:
         )
     # Errors first, then suggestions; keep only the most important ones.
     corrections.sort(key=lambda c: (c.severity is not Severity.ERROR, -(c.confidence or 0)))
-    corrections = corrections[:MAX_CORRECTIONS]
+    corrections = corrections[:limit]
     corrected_text = corrected.strip() if corrections else source_text.strip()
     return CheckResult(corrected_text=corrected_text[:4000], corrections=tuple(corrections))

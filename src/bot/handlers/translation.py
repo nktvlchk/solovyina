@@ -78,9 +78,12 @@ def _resolve_direction(svc, uid: int, text: str) -> tuple[Direction, bool]:
     return Direction.from_source(detection.lang), True
 
 
-async def guard(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+async def guard(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, max_length: int | None = None
+) -> bool:
     """Shared input checks. Returns False if the request must not proceed."""
     svc = services(context)
+    max_length = max_length or svc.settings.max_input_length
     uid = user_id(update)
     if not has_real_user(update):
         return False
@@ -89,9 +92,9 @@ async def guard(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -
         track(update, context, "rate_limited")
         await update.effective_message.reply_text("⏳ Забагато запитів. Спробуйте за хвилину.")
         return False
-    if len(text) > svc.settings.max_input_length:
+    if len(text) > max_length:
         await update.effective_message.reply_text(
-            f"Задовгий текст ({len(text)} символів). Максимум: {svc.settings.max_input_length}."
+            f"Задовгий текст ({len(text)} символів). Максимум: {max_length}."
         )
         return False
     return True

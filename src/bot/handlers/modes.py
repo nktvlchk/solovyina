@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 
-from telegram import ReplyKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
@@ -40,7 +40,8 @@ MENU_CHANGED = (
 )
 
 PROMPTS = {
-    CHECK: "✍️ Надішліть текст українською — перевірю й поясню до трьох головних помилок.",
+    CHECK: "✍️ Надішліть текст українською — перевірю й поясню до трьох головних помилок.\n"
+    "Готуєтеся до іспиту B2? Дам завдання й оціню лист за критеріями іспиту.",
     EXPLAIN: "📖 Надішліть слово або короткий вислів — поясню значення українською.",
     REMEMBER: "📌 Надішліть слово або фразу — перекладу і додам у «Мої слова».",
 }
@@ -62,7 +63,12 @@ async def select_mode(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: 
         await update.effective_message.reply_text("🔒 Перевірка тексту зараз вимкнена.")
         return
     context.user_data[MODE_KEY] = mode
-    await update.effective_message.reply_text(PROMPTS[mode])
+    markup = None
+    if mode == CHECK:
+        from bot.handlers.letters import open_button
+
+        markup = InlineKeyboardMarkup([[open_button()]])
+    await update.effective_message.reply_text(PROMPTS[mode], reply_markup=markup)
 
 
 async def cmd_moved(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -217,4 +223,8 @@ async def dispatch(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
 
         await run_remember(update, context, text)
         return True
-    return False
+    # A writing task waits for a text of a fitting length; shorter messages are
+    # words looked up on the way, and go on to the translation.
+    from bot.handlers.letters import take_letter
+
+    return await take_letter(update, context, text)
