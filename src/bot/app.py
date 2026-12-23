@@ -19,6 +19,7 @@ from bot.providers.wiktionary import WiktionaryProvider
 from bot.services.correction import CorrectionService
 from bot.services.dictionary import Dictionary
 from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter, SpeechBudget
+from bot.services.recorder import Recorder
 from bot.services.speaking import SpeakingService
 from bot.services.stress import Stress
 from bot.services.translation import TranslationService
@@ -37,6 +38,7 @@ from bot.storage.repositories import (
     PrivacyRepository,
     QuizProgressRepository,
     QuizRoundsRepository,
+    RecordingsRepository,
     RemindersRepository,
     SavedWordsRepository,
     SettingsRepository,
@@ -94,6 +96,8 @@ class Services:
     quiz_rounds: QuizRoundsRepository | None = None
     activity: ActivityRepository | None = None
     reminders: RemindersRepository | None = None
+    recordings: RecordingsRepository | None = None
+    recorder: Recorder = field(default_factory=Recorder)
     topic_deck: object = None  # DeckCache over `deck`, made on first use
 
 
@@ -185,6 +189,7 @@ def build_services(
         quiz_rounds=QuizRoundsRepository(db),
         activity=ActivityRepository(db),
         reminders=RemindersRepository(db),
+        recordings=RecordingsRepository(db),
     )
 
 

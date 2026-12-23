@@ -399,7 +399,7 @@ async def test_the_section_is_on_the_exam_page_only_with_a_key(ready, make_servi
     await exam.cmd_exam(update, ready.ctx)
     assert labels(update.effective_message.sent[0]["reply_markup"]) == [
         "📰 Читання",
-        "🎧 Слухати",
+        "🎧 Аудіювання",
         "✉️ Письмо",
         "🎙 Говоріння",
     ]

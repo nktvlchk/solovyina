@@ -10,11 +10,11 @@ from __future__ import annotations
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
-from bot.formatting import esc, esc_line
-from bot.handlers.util import has_real_user, reply_html, services, track, user_id
+from bot.formatting import esc, esc_line, points
+from bot.handlers.exam_task import edit_html, record_results, started_now
+from bot.handlers.util import reply_html, services, track, user_id
 from bot.services.reading import (
     LETTERS,
     MINUTES,
@@ -29,9 +29,6 @@ from bot.services.reading import (
     score,
     tasks_of,
 )
-
-CHECKED = "reading_checked"
-LAST_RESULTS = 20  # remembered to count a double tap once
 
 MENU = (
     "📰 <b>Читання B2</b>\n\n"
@@ -55,10 +52,6 @@ def menu_keyboard(stats: dict) -> InlineKeyboardMarkup:
         name = f"{ICONS[part.id]} {part.id}. {part.title} · {done}/{len(tasks)}"
         rows.append([_button(name, f"rd:p:{part.id}")])
     return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
-
-
-def _started() -> str:
-    return format(int(time.time()), "x")
 
 
 def _spent(started: str) -> int | None:
@@ -104,16 +97,12 @@ def question_keyboard(task: Task, letters: str, started: str) -> InlineKeyboardM
     return InlineKeyboardMarkup(rows)
 
 
-def _points(count: int) -> str:
-    return f"{count} бали" if count == 3 else f"{count} балів"  # 0, 3, 6, 9, 12 or 15
-
-
 def format_result(task: Task, answers: list[int], minutes: int | None) -> str:
     marks = score(task, answers)
     right = sum(marks)
     lines = [
         f"📰 <b>Частина {task.part.id}: {right} з {len(marks)}</b>",
-        f"На іспиті це {_points(right * POINTS)} із {len(marks) * POINTS}.",
+        f"На іспиті це {points(right * POINTS)} із {len(marks) * POINTS}.",
     ]
     if minutes is not None:
         lines.append(f"Ваш час: {minutes} хв. На всі три частини на іспиті є {MINUTES}.")
@@ -149,17 +138,9 @@ async def cmd_read(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def _menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool) -> None:
     markup = menu_keyboard(services(context).quiz_progress.stats(user_id(update)))
     if edit:
-        await _edit(update, MENU, markup)
+        await edit_html(update, MENU, markup)
     else:
         await reply_html(update.effective_message, MENU, reply_markup=markup)
-
-
-async def _edit(update: Update, text: str, markup: InlineKeyboardMarkup) -> None:
-    try:
-        await update.callback_query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
-    except BadRequest as exc:
-        if "not modified" not in str(exc).lower():  # the same button twice
-            raise
 
 
 async def on_reading_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -190,7 +171,7 @@ async def on_reading_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def _open(update: Update, context: ContextTypes.DEFAULT_TYPE, part_id: str, seen: str) -> None:
     track(update, context, "reading", detail="start")
     task = next_task(part_id, services(context).quiz_progress.stats(user_id(update)), seen)
-    started = _started()
+    started = started_now()
     text, markup = format_question(task, ""), question_keyboard(task, "", started)
     intro = f"📰 <b>Частина {task.part.id}. {esc_line(task.part.title)}</b> · варіант {task.variant}\n\n"
     # Below, not in place: after a result the result stays to be read.
@@ -209,27 +190,8 @@ async def _step(
     started: str,
 ) -> None:
     if len(answers) < len(task.questions):
-        await _edit(update, format_question(task, letters), question_keyboard(task, letters, started))
+        await edit_html(update, format_question(task, letters), question_keyboard(task, letters, started))
         return
     marks = score(task, answers)
-    _record(update, context, task, marks, f"{task.id}:{started}")
-    await _edit(update, format_result(task, answers, _spent(started)), result_keyboard(task, marks))
-
-
-def _record(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task, marks: list[bool], attempt: str
-) -> None:
-    """Results count like any practice: progress, the week, the days."""
-    from bot.handlers.topics import mark_practice
-
-    checked = context.user_data.setdefault(CHECKED, [])
-    if attempt in checked or not has_real_user(update):
-        return
-    checked.append(attempt)
-    del checked[:-LAST_RESULTS]
-    svc, uid = services(context), user_id(update)
-    for number, ok in enumerate(marks):
-        svc.quiz_progress.record(uid, task.key(number), ok)
-        svc.practice.record(uid, ok)
-    mark_practice(svc, uid)
-    track(update, context, "reading", ok=all(marks), detail="done")
+    record_results(update, context, "reading", task, marks, started)
+    await edit_html(update, format_result(task, answers, _spent(started)), result_keyboard(task, marks))

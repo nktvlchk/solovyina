@@ -21,7 +21,7 @@ WORD_TOPICS = ("сполучні_слова", "діловий_лист", "роб
 READING = "📰 <b>Читання</b> — тексти й запитання у форматі іспиту."
 WRITING = "✉️ <b>Письмо</b> — завдання у форматі іспиту й оцінка вашого тексту за його критеріями."
 SPEAKING = "🎙 <b>Говоріння</b> — тема, ваше голосове, розшифровка й оцінка."
-LISTENING = "🎧 <b>Слухати</b> — подкасти повільною українською за темами."
+LISTENING = "🎧 <b>Аудіювання</b> — новини й інтерв'ю у форматі іспиту, а ще подкасти за темами."
 VOCABULARY = "📚 <b>Слова для іспиту</b> — зв'язки, діловий лист, робота, екологія, суспільство."
 WORDS_PAGE = (
     "📚 <b>Слова для іспиту</b>\n\n"
@@ -42,7 +42,7 @@ def word_scopes(items: list[Item]) -> list[Scope]:
 async def show_exam(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool = False) -> None:
     track(update, context, "exam")
     lines = ["🎓 <b>Іспит B2</b>", "", "Підготовка до telc Ukrainisch B2.", ""]
-    rows = [[_button("📰 Читання", "rd:m")], [_button("🎧 Слухати", "ls:m")]]
+    rows = [[_button("📰 Читання", "rd:m")], [_button("🎧 Аудіювання", "hr:m")]]
     lines += [READING, LISTENING]
     if services(context).correction.enabled:
         lines.append(WRITING)

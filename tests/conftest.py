@@ -199,8 +199,9 @@ class FakeMessage:
         return FakeStatus(self)
 
     async def _voice(self, voice, **kwargs):
-        data = voice if isinstance(voice, bytes) else voice.read()
+        data = voice if isinstance(voice, bytes | str) else voice.read()  # str: a file id
         self.voices.append({"data": data, **kwargs})
+        return SimpleNamespace(voice=SimpleNamespace(file_id="voice-file"))
 
 
 class FakeStatus:

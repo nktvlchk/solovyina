@@ -60,3 +60,12 @@ def _safe_cut(line: str, limit: int) -> int:
     if amp != -1 and line.find(";", amp, limit) == -1:
         return amp or limit
     return limit
+
+
+def points(count: int) -> str:
+    """1 бал, 3 бали, 15 балів, 21 бал."""
+    if count % 10 == 1 and count % 100 != 11:
+        return f"{count} бал"
+    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
+        return f"{count} бали"
+    return f"{count} балів"

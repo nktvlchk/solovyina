@@ -64,6 +64,10 @@ class Task:
     def variant(self) -> int:
         return int(self.id.partition("-")[2])
 
+    @property
+    def size(self) -> int:
+        return len(self.questions)
+
     def key(self, number: int) -> str:
         """Of the stored result of one question."""
         return f"reading:{self.id}:{number}"
@@ -124,12 +128,15 @@ def score(task: Task, answers: list[int]) -> list[bool]:
 
 
 def is_done(task: Task, stats: dict) -> bool:
-    return all(task.key(number) in stats for number in range(len(task.questions)))
+    return all(task.key(number) in stats for number in range(task.size))
 
 
 def next_task(part_id: str, stats: dict, seen: str = "") -> Task:
+    return pick(tasks_of(part_id), stats, seen)
+
+
+def pick(pool: list, stats: dict, seen: str = ""):
     """The first task not done yet, or the one after `seen` when all are."""
-    pool = tasks_of(part_id)
     fresh = [task for task in pool if task.id != seen and not is_done(task, stats)]
     if fresh:
         return fresh[0]

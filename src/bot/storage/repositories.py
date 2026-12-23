@@ -421,6 +421,33 @@ class DeckBatchRepository:
         self.db.execute("DELETE FROM meta WHERE key = ?", (self.KEY,))
 
 
+class RecordingsRepository:
+    """Telegram file ids of the recordings of «Аудіювання»: each is made once.
+    They are the bot's own files, nothing about the people who listen."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def _key(self, task_id: str) -> str:
+        return f"hearing_file:{task_id}"
+
+    def get(self, task_id: str, version: str) -> str | None:
+        """None if there is none, or if it is a recording of another text."""
+        rows = self.db.query("SELECT value FROM meta WHERE key = ?", (self._key(task_id),))
+        kept, _, file_id = rows[0]["value"].partition(":") if rows else ("", "", "")
+        return file_id if file_id and kept == version else None
+
+    def save(self, task_id: str, version: str, file_id: str) -> None:
+        self.db.execute(
+            "INSERT INTO meta(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (self._key(task_id), f"{version}:{file_id}"),
+        )
+
+    def forget(self, task_id: str) -> None:
+        self.db.execute("DELETE FROM meta WHERE key = ?", (self._key(task_id),))
+
+
 @dataclass(frozen=True)
 class StoredCorrection:
     id: str
@@ -798,6 +825,7 @@ class AnalyticsRepository:
             "letter",
             "speaking",
             "reading",
+            "hearing",
             "listen",
             "exam",
             "feedback",
