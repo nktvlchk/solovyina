@@ -58,6 +58,7 @@ from bot.services.topics import (
     recent_topics,
     score,
     subtopics,
+    topic_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -705,7 +706,7 @@ async def cmd_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     except DeckError:
         await message.reply_text(_DECK_FAILED)
         return
-    tag = command_text(update).split()[0].lstrip("#").lower() if command_text(update) else None
+    tag = topic_name(command_text(update).split()[0].lstrip("#").lower()) if command_text(update) else None
     if tag and not any(has_topic(item, tag) for item in items):
         await message.reply_text(f"Теми #{tag} у колоді немає.")
         return

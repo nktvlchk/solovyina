@@ -21,15 +21,15 @@ PAGE_URL = "https://ru.wiktionary.org/wiki/"
 
 _POS_PATTERNS = (
     (r"\{\{(?:сущ|сущ uk)[ .-]?uk|существительное", "ім."),
-    (r"\{\{(?:гл|глаг)[.-]uk|глагол", "дієсл."),
-    (r"\{\{прил[ .-]uk|прилагательное", "прикм."),
-    (r"\{\{(?:нар|нареч)[.-]uk|наречие", "присл."),
-    (r"\{\{мест[.-]uk|местоимение", "займ."),
-    (r"\{\{числ[.-]uk|числительное", "числ."),
-    (r"\{\{предл[.-]uk|предлог", "прийм."),
-    (r"\{\{союз[.-]uk|союз", "спол."),
-    (r"\{\{част[.-]uk|частица", "частка"),
-    (r"\{\{межд[.-]uk|междометие", "вигук"),
+    (r"\{\{(?:гл|глаг)[ .-]uk|глагол", "дієсл."),
+    (r"\{\{(?:прил|adj)[ .-]uk|прилагательное", "прикм."),
+    (r"\{\{(?:нар|нареч|adv)[ .-]uk|наречие", "присл."),
+    (r"\{\{(?:мест|pron)[ .-]uk|местоимение", "займ."),
+    (r"\{\{(?:числ|numeral)[ .-]uk|числительное", "числ."),
+    (r"\{\{(?:предл|prep)[ .-]uk|предлог", "прийм."),
+    (r"\{\{(?:союз|conj)[ .-]uk|союз", "спол."),
+    (r"\{\{(?:част|particle|part)[ .-]uk|частица", "частка"),
+    (r"\{\{(?:межд|interj)[ .-]uk|междометие", "вигук"),
 )
 
 
@@ -63,7 +63,7 @@ def parse_ukrainian_section(word: str, wikitext: str) -> WiktionaryEntry | None:
     # Unwrapped first: a nested {{выдел|…}} would cut its {{пример|…}} short.
     section = re.sub(r"\{\{выдел\|([^{}]*)\}\}", r"\1", section)
 
-    pos = next((label for pat, label in _POS_PATTERNS if re.search(pat, section, re.I)), "")
+    pos = _part_of_speech(section)
     definitions = _definitions(section)
     if not definitions:
         return None
@@ -77,6 +77,16 @@ def parse_ukrainian_section(word: str, wikitext: str) -> WiktionaryEntry | None:
         url=PAGE_URL + quote(word),
         also_russian=bool(re.search(r"=\s*\{\{-ru-\}\}\s*=|=\s*Русский\s*=", wikitext)),
     )
+
+
+def _part_of_speech(section: str) -> str:
+    """The first label in the part about grammar. Further down, the block of
+    related words names every part of speech («глаголы=») whatever the word is."""
+    start = re.search(r"={3,4}\s*Морфологические[^=]*={3,4}", section)
+    grammar = section[start.end() :] if start else section
+    grammar = re.split(r"\n={3,4}\s*(?:Произношение|Семантические|Значение|Родственные)", grammar)[0]
+    found = [(m.start(), label) for pat, label in _POS_PATTERNS if (m := re.search(pat, grammar, re.I))]
+    return min(found)[1] if found else ""
 
 
 def _definitions(section: str) -> list[str]:

@@ -93,3 +93,43 @@ async def test_careful_means_the_lesson_model():
     await provider.translate_auto("слово")
     await provider.translate("слово", "uk", "ru", careful=True)
     assert asked == ["strong", "small", "strong"]
+
+
+def _provider(answers):
+    provider = AnthropicProvider("k", "small", lesson_model="strong")
+    asked = []
+
+    async def create(**kwargs):
+        asked.append(kwargs)
+        text = answers[kwargs["model"]]
+        content = [SimpleNamespace(type="thinking", thinking="…")]
+        if text:
+            content.append(SimpleNamespace(type="text", text=text))
+        return SimpleNamespace(content=content, stop_reason="end_turn" if text else "max_tokens")
+
+    provider._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    return provider, asked
+
+
+async def test_the_strong_model_has_room_to_think():
+    provider, asked = _provider({"strong": "ok"})
+    assert await provider.translate("слово", "uk", "ru", careful=True) == "ok"
+    assert asked[0]["max_tokens"] >= 4000 and asked[0]["output_config"] == {"effort": "low"}
+
+
+async def test_the_small_model_answers_when_the_strong_one_only_thought():
+    provider, asked = _provider({"strong": "", "small": "жгучими ароматами"})
+    assert await provider.translate_auto("жагучими пахощами", careful=True) == "жгучими ароматами"
+    assert [call["model"] for call in asked] == ["strong", "small"]
+    assert "output_config" not in asked[1]
+
+
+def test_part_of_speech_comes_from_the_grammar_block():
+    page = (
+        "= {{-uk-}} =\n\n=== Морфологические и синтаксические свойства ===\n{{%s uk |слоги=}}\n\n"
+        "=== Произношение ===\n\n=== Семантические свойства ===\n==== Значение ====\n# [[пример]]\n\n"
+        "=== Родственные слова ===\n{{родств-блок\n|глаголы=\n|наречия=\n}}\n"
+    )
+    assert parse_ukrainian_section("слово", page % "adv").pos == "присл."
+    assert parse_ukrainian_section("слово", page % "conj").pos == "спол."
+    assert parse_ukrainian_section("слово", page % "щось").pos == ""

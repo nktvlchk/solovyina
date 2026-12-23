@@ -176,6 +176,7 @@ Return ONLY JSON, no markdown: {"notes": ["<new note for item 1>", "<new note fo
 # A full handout can give 40 cards, or a whole rule with dozens of exercises:
 # it needs room to answer and time to write it.
 LESSON_MAX_TOKENS = 16000
+CAREFUL_MAX_TOKENS = 4000  # a few words of translation and room to think
 LESSON_TIMEOUT_SECONDS = 300.0
 
 
@@ -217,8 +218,11 @@ class AnthropicProvider:
         max_tokens: int,
         timeout: float | None = None,
         model: str | None = None,
+        effort: str | None = None,
     ) -> str:
-        options = {"timeout": timeout} if timeout else {}
+        options: dict = {"timeout": timeout} if timeout else {}
+        if effort:
+            options["output_config"] = {"effort": effort}
         try:
             message = await self._client.messages.create(
                 model=model or self.model,
@@ -234,29 +238,40 @@ class AnthropicProvider:
             block.text for block in message.content if getattr(block, "type", "") == "text"
         ).strip()
         if not text:
+            # "max_tokens" here means the model spent the whole limit on thinking.
+            logger.warning("anthropic empty response: %s", getattr(message, "stop_reason", "unknown"))
             raise ProviderError(self.name, "empty response")
         return text
+
+    async def _ask_careful(self, system: str, user: str, max_tokens: int) -> str:
+        """The stronger model for a short text, the usual one if it does not answer.
+
+        Newer models think before they answer, and thinking counts towards
+        max_tokens: a small limit left no room for the answer itself."""
+        if self.lesson_model != self.model:
+            try:
+                return await self._ask(
+                    system, user, max_tokens=CAREFUL_MAX_TOKENS, model=self.lesson_model, effort="low"
+                )
+            except ProviderError:
+                logger.warning("careful model failed, trying the main model")
+        return await self._ask(system, user, max_tokens=max_tokens)
 
     async def translate(self, text: str, source: str, target: str, careful: bool = False) -> str:
         prompt = (
             f"Translate from {_LANG_NAMES.get(source, 'the detected language')} "
             f"to {_LANG_NAMES[target]}.\n<text>\n{text}\n</text>"
         )
-        return await self._ask(
-            TRANSLATE_SYSTEM, prompt, max_tokens=600, model=self.lesson_model if careful else None
-        )
+        ask = self._ask_careful if careful else self._ask
+        return await ask(TRANSLATE_SYSTEM, prompt, max_tokens=600)
 
     async def translate_auto(self, text: str, careful: bool = False) -> str:
         """Detects ru/uk itself and translates into the other language (raw JSON).
 
         `careful` asks the stronger model: a rare single word has no context,
         and the small model invents a look-alike for it."""
-        return await self._ask(
-            AUTO_TRANSLATE_SYSTEM,
-            f"<text>\n{text}\n</text>",
-            max_tokens=800,
-            model=self.lesson_model if careful else None,
-        )
+        ask = self._ask_careful if careful else self._ask
+        return await ask(AUTO_TRANSLATE_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=800)
 
     async def explain_word(self, word: str) -> str:
         return await self._ask(EXPLAIN_SYSTEM, f"<term>\n{word}\n</term>", max_tokens=700)

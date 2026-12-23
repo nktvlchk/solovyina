@@ -7,6 +7,7 @@ import logging
 import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import date
 
 from telegram import BotCommandScopeAllGroupChats
 from telegram.ext import Application, ApplicationBuilder
@@ -20,6 +21,7 @@ from bot.services.dictionary import Dictionary
 from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter
 from bot.services.translation import TranslationService
 from bot.services.tts import TtsService
+from bot.storage.backup import apply_pending_restore, make_copy
 from bot.storage.database import Database
 from bot.storage.repositories import (
     ActivityRepository,
@@ -108,6 +110,7 @@ def _deck_editor(settings: Settings, db: Database):
 
 
 def build_services(settings: Settings, llm=None, wiktionary=None, mymemory=None, google=None) -> Services:
+    apply_pending_restore(settings.database_path, date.today())
     db = Database(settings.database_path)
     metrics = MetricsRepository(db)
     corrections = CorrectionsRepository(db)
@@ -178,6 +181,17 @@ async def _retention_loop(services: Services) -> None:
         await asyncio.sleep(6 * 3600)
 
 
+async def _backup_loop(services: Services) -> None:
+    """One checked copy of the database a day, kept for a week."""
+    while True:
+        try:
+            if await asyncio.to_thread(make_copy, services.db, date.today()):
+                logger.info("backup: today's copy is ready")
+        except Exception as exc:  # never crash the bot because of a copy
+            logger.warning("backup failed: %s", type(exc).__name__)
+        await asyncio.sleep(3600)
+
+
 async def _repair_cards(services: Services) -> None:
     from bot.services.card_repair import repair_cards
 
@@ -194,6 +208,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
 
     async def post_init(app: Application) -> None:
         app.bot_data["retention_task"] = asyncio.create_task(_retention_loop(services))
+        app.bot_data["backup_task"] = asyncio.create_task(_backup_loop(services))
         app.bot_data["repair_task"] = asyncio.create_task(_repair_cards(services))
         from bot.handlers.reminders import reminder_loop
 
@@ -202,7 +217,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
         await app.bot.set_my_commands(GROUP_COMMANDS, scope=BotCommandScopeAllGroupChats())
 
     async def post_shutdown(app: Application) -> None:
-        for name in ("retention_task", "repair_task", "reminder_task"):
+        for name in ("retention_task", "backup_task", "repair_task", "reminder_task"):
             task = app.bot_data.get(name)
             if task:
                 task.cancel()

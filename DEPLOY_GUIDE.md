@@ -43,6 +43,23 @@ Without a volume, the SQLite file is lost on every redeploy (settings,
 feedback, daily model limit). To keep it, attach a Railway **Volume** mounted
 at `/data` and set `DATABASE_PATH=/data/bot.sqlite3`.
 
+**Copies.** Once a day the bot copies the database to `backups/` next to it
+(`/data/backups/bot-2026-12-23.sqlite3`), checks the copy and keeps the last 7
+days. `/delete_my_data` removes the user's rows from the copies too. The copies
+are on the same volume: they help against a broken file or a bad release, not
+against the loss of the volume.
+
+To go back to a copy, open the service's Console in Railway:
+
+```
+ls /data/backups
+cp /data/backups/bot-2026-12-23.sqlite3 /data/restore.sqlite3
+```
+
+and restart the service. At start the bot checks the file, puts it in place of
+the database and keeps the replaced one in `backups/before-restore-<date>.sqlite3`.
+A file that is not a sound copy is renamed to `restore.broken` and not used.
+
 Runtime files (`*.sqlite3`, `*.db`, `stats.json`, `favorites.json`, logs) must
 never be committed; `.gitignore` and CI block them.
 

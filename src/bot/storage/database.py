@@ -216,6 +216,16 @@ class Database:
                 raise
             self._conn.execute("COMMIT")
 
+    def copy_to(self, path: Path | str) -> None:
+        """A consistent copy while the bot is running (SQLite's own backup)."""
+        target = sqlite3.connect(str(path))
+        try:
+            with self._lock:
+                self._conn.backup(target)
+            target.execute("PRAGMA journal_mode = DELETE")  # one file, no -wal next to it
+        finally:
+            target.close()
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
