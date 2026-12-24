@@ -273,4 +273,4 @@ CI runs all of the above on every pull request
    per model / prompt version (data is already collected).
 2. Word forms in "Поясни слово" (declension/conjugation from an open source).
 
-Out of scope for now: a full course, a voice tutor, pronunciation scoring.
+Not started yet: a full course, a voice tutor, pronunciation scoring ([why](docs/PRODUCT.md#not-now)).
