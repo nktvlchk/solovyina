@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -166,6 +166,18 @@ CREATE TABLE IF NOT EXISTS reminders (
     ignored INTEGER NOT NULL DEFAULT 0,
     last_sent_day TEXT,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- The exam task a user is working on («Письмо», «Говоріння»), so that an update
+-- of the bot does not lose it. Only its id, for a few hours. Times are Unix seconds;
+-- bell_at is the end of the preparation, if its timer is running.
+CREATE TABLE IF NOT EXISTS waiting_tasks (
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('letter', 'speaking')),
+    task_id TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    bell_at INTEGER,
+    PRIMARY KEY (user_id, kind)
 );
 
 -- Aggregated counters only. Never per-user, never message text.

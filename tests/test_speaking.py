@@ -200,6 +200,10 @@ def test_a_long_transcript_is_cut_between_words_and_keeps_its_tags():
 class FakeBot:
     def __init__(self):
         self.asked: list[str] = []
+        self.sent: list[tuple[int, str]] = []
+
+    async def send_message(self, chat_id, text):
+        self.sent.append((chat_id, text))
 
     async def get_file(self, file_id):
         self.asked.append(file_id)
@@ -248,6 +252,7 @@ async def test_a_voice_message_becomes_a_transcript_a_review_and_corrections(rea
         "🐞 Помилка",
     ]
     assert ready.recognizer.heard == [b"OggS"] and ready.ctx.user_data == {}
+    assert ready.svc.waiting.get(1, sh.KIND) is None
     # One tap puts the mistake into «Мої помилки», the same way as after a letter.
     save = make_update(callback=data_of(update.effective_message.sent[-1]["reply_markup"], "lt:s:"))
     await lh.on_letter_callback(save, ready.ctx)
@@ -284,7 +289,7 @@ async def test_recordings_that_are_not_sent_on(ready, update, text):
     await choose(ready.ctx)
     await sh.on_voice(update, ready.ctx)
     assert text in update.effective_message.sent[0]["text"]
-    assert ready.ctx.bot.asked == [] and sh.TASK_KEY in ready.ctx.user_data
+    assert ready.ctx.bot.asked == [] and ready.svc.waiting.get(1, sh.KIND)
 
 
 async def test_own_forwarded_voice_message_is_accepted(ready):
@@ -376,8 +381,10 @@ async def test_the_timer_calls_when_the_preparation_is_over(ready, monkeypatch):
     update = make_update(callback=f"sp:t:{OPINION.id}")
     await sh.on_speaking_callback(update, ready.ctx)
     await ready.ctx.application.bot_data[sh.TIMERS][1]
-    texts = [message["text"] for message in update.effective_message.sent]
-    assert waited == [300] and "Час пішов: 5 хвилин" in texts[0] and "приблизно 3 хвилини" in texts[1]
+    assert waited == [300] and "Час пішов: 5 хвилин" in update.effective_message.sent[0]["text"]
+    [(chat, text)] = ready.ctx.bot.sent
+    assert chat == 1 and "приблизно 3 хвилини" in text
+    assert ready.svc.waiting.bells() == [] and ready.svc.waiting.get(1, sh.KIND) == OPINION.id
 
 
 async def test_the_timer_stops_when_the_recording_or_another_topic_comes(ready):
@@ -389,6 +396,36 @@ async def test_the_timer_stops_when_the_recording_or_another_topic_comes(ready):
         await handler(stop, ready.ctx)
         await asyncio.sleep(0)
         assert timer.cancelled() and ready.ctx.application.bot_data[sh.TIMERS] == {}
+        assert ready.svc.waiting.bells() == []  # nor will it ring after a restart
+
+
+async def test_after_an_update_of_the_bot_the_topic_and_the_timer_are_still_there(ready, monkeypatch):
+    now = [1_000_000.0]
+    monkeypatch.setattr(sh.time, "time", lambda: now[0])
+    await sh.on_speaking_callback(make_update(callback=f"sp:t:{OPINION.id}"), ready.ctx)
+    ready.ctx.application.bot_data[sh.TIMERS][1].cancel()  # what the end of the old process does
+    ready.svc.waiting.put(2, sh.KIND, OPINION.id, bell_at=int(now[0]) + 60)  # rings while the bot is down
+    ready.svc.waiting.put(3, sh.KIND, OPINION.id, bell_at=int(now[0]) - 3600)  # too long ago
+    ready.svc.waiting.put(4, sh.KIND, "9-9", bell_at=int(now[0]) + 60)  # no such task any more
+
+    now[0] += 120
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr(sh.asyncio, "sleep", sleep)
+    app = SimpleNamespace(bot_data={"services": ready.svc}, bot=ready.ctx.bot)  # a new process
+    sh.resume_timers(app)
+    await asyncio.gather(*app.bot_data[sh.TIMERS].values())
+    assert sorted(waited) == [0, 180]
+    assert sorted(chat for chat, _ in ready.ctx.bot.sent) == [1, 2] and ready.svc.waiting.bells() == []
+    # The memory of the new process is empty, but the voice message finds its topic.
+    ctx = make_context(ready.svc)
+    ctx.bot = ready.ctx.bot
+    ready.llm.letters = [answer()]
+    await sh.on_voice(voice(), ctx)
+    assert ready.recognizer.heard == [b"OggS"]
 
 
 # ------------------------------------------------------------------ where it is

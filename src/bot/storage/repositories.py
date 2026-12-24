@@ -7,6 +7,7 @@ import hashlib
 import json
 import secrets
 import sqlite3
+import time
 from dataclasses import dataclass
 
 from bot.language import Direction
@@ -421,6 +422,43 @@ class DeckBatchRepository:
         self.db.execute("DELETE FROM meta WHERE key = ?", (self.KEY,))
 
 
+class WaitingTasksRepository:
+    """The task whose text or voice message the bot is waiting for."""
+
+    TTL_SECONDS = 6 * 3600
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def put(self, user_id: int, kind: str, task_id: str, bell_at: int | None = None) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO waiting_tasks(user_id, kind, task_id, since, bell_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, kind, task_id, int(time.time()), bell_at),
+        )
+
+    def get(self, user_id: int, kind: str) -> str | None:
+        rows = self.db.query(
+            "SELECT task_id FROM waiting_tasks WHERE user_id = ? AND kind = ? AND since > ?",
+            (user_id, kind, int(time.time()) - self.TTL_SECONDS),
+        )
+        return rows[0]["task_id"] if rows else None
+
+    def clear(self, user_id: int, kind: str) -> None:
+        self.db.execute("DELETE FROM waiting_tasks WHERE user_id = ? AND kind = ?", (user_id, kind))
+
+    def drop_bell(self, user_id: int) -> None:
+        self.db.execute("UPDATE waiting_tasks SET bell_at = NULL WHERE user_id = ?", (user_id,))
+
+    def bells(self) -> list[tuple[int, str, int]]:
+        """User, task and time of every preparation timer that has not rung."""
+        rows = self.db.query("SELECT user_id, task_id, bell_at FROM waiting_tasks WHERE bell_at IS NOT NULL")
+        return [(row["user_id"], row["task_id"], row["bell_at"]) for row in rows]
+
+    def purge(self) -> None:
+        self.db.execute("DELETE FROM waiting_tasks WHERE since <= ?", (int(time.time()) - self.TTL_SECONDS,))
+
+
 class RecordingsRepository:
     """Telegram file ids of the recordings of «Аудіювання»: each is made once.
     They are the bot's own files, nothing about the people who listen."""
@@ -748,6 +786,7 @@ class PrivacyRepository:
             ("quiz_rounds", "user_id"),
             ("activity_days", "user_id"),
             ("reminders", "user_id"),
+            ("waiting_tasks", "user_id"),
             ("user_settings", "user_id"),
         ):
             rows = self.db.query(f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?", (user_id,))
@@ -769,6 +808,7 @@ class PrivacyRepository:
                 ("DELETE FROM quiz_rounds WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM activity_days WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM reminders WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM waiting_tasks WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM user_settings WHERE user_id = ?", (user_id,)),
             ]
         )

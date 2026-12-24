@@ -2,6 +2,7 @@
 
 import json
 import random
+import time
 
 import pytest
 
@@ -164,7 +165,7 @@ async def test_from_the_exam_page_to_the_review(make_services):
     assert labels(task.callback_query.markup) == ["🔁 Інше завдання", "⬅️ Назад"]
     assert modes.MODE_KEY not in ctx.user_data
 
-    ctx.user_data[lh.TASK_KEY] = (FORMAL.id, ctx.user_data[lh.TASK_KEY][1])
+    svc.waiting.put(1, lh.KIND, FORMAL.id)
     letter = make_update(LETTER)
     await th.on_text(letter, ctx)
     review, fixes = letter.effective_message.sent[-2:]
@@ -177,7 +178,7 @@ async def test_from_the_exam_page_to_the_review(make_services):
         "🎓 Нове завдання",
     ]
     assert FORMAL.text in llm.seen_letter and "<minimum_words>80<" in llm.seen_letter
-    assert lh.TASK_KEY not in ctx.user_data
+    assert svc.waiting.get(1, lh.KIND) is None
 
     save = fixes["reply_markup"].inline_keyboard[0][0].callback_data
     assert svc.corrections.confirmed_for_user(1) == []
@@ -190,14 +191,52 @@ async def test_from_the_exam_page_to_the_review(make_services):
 
 async def test_a_word_looked_up_on_the_way_is_translated_and_the_task_waits(make_services):
     llm = FakeLLM(auto='{"source": "ru", "translation": "кошторис витрат"}')
-    ctx = make_context(make_services(llm=llm, ANTHROPIC_API_KEY="k"))
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    ctx = make_context(svc)
     await lh.on_letter_callback(make_update(callback="lt:p:1"), ctx)
     word = make_update("смета расходов")
     await th.on_text(word, ctx)
     assert "кошторис витрат" in word.effective_message.sent[-1]["text"]
-    assert lh.TASK_KEY in ctx.user_data and llm.calls == ["auto"]
+    assert svc.waiting.get(1, lh.KIND) and llm.calls == ["auto"]
     assert not looks_like_letter("Ні, у п'ятницю не вийде.", PARTS["3"])
     assert looks_like_letter("Вибач, у п'ятницю не вийде, бо я захворів і лежу.", PARTS["3"])
+
+
+async def test_after_an_update_of_the_bot_the_task_still_waits_but_not_for_ever(make_services, monkeypatch):
+    llm = FakeLLM(auto='{"source": "uk", "translation": "письмо"}')
+    llm.letters = [answer()]
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    now = [time.time()]
+    monkeypatch.setattr(lh.time, "time", lambda: now[0])
+    await lh.on_letter_callback(make_update(callback=f"lt:a:{FORMAL.id}"), make_context(svc))
+    letter = make_update(LETTER)
+    await th.on_text(letter, make_context(svc))  # another context: the memory of a new process
+    assert "1. Завдання" in letter.effective_message.sent[-2]["text"]
+
+    svc.waiting.put(1, lh.KIND, FORMAL.id)
+    svc.waiting.put(2, lh.KIND, FORMAL.id)
+    now[0] += svc.waiting.TTL_SECONDS + 1
+    assert svc.waiting.get(1, lh.KIND) is None
+    svc.waiting.put(2, "speaking", "2-1")
+    svc.waiting.purge()
+    assert [row["kind"] for row in svc.db.query("SELECT kind FROM waiting_tasks")] == ["speaking"]
+    assert svc.privacy.delete_user(2)["waiting_tasks"] == 1
+    assert svc.waiting.get(2, "speaking") is None
+
+
+async def test_another_task_chosen_during_the_review_is_kept(make_services):
+    llm = FakeLLM()
+    svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
+    ctx = make_context(svc)
+    await lh.on_letter_callback(make_update(callback=f"lt:a:{FORMAL.id}"), ctx)
+
+    async def review(prompt, careful=True):
+        await lh.on_letter_callback(make_update(callback=f"lt:a:{MESSAGE.id}"), ctx)
+        return answer()
+
+    llm.review_letter = review
+    await th.on_text(make_update(LETTER), ctx)
+    assert svc.waiting.get(1, lh.KIND) == MESSAGE.id
 
 
 async def test_a_bad_answer_goes_to_the_usual_model_and_a_failure_keeps_the_task(make_services):
@@ -212,7 +251,7 @@ async def test_a_bad_answer_goes_to_the_usual_model_and_a_failure_keeps_the_task
     failed = make_update(LETTER)
     await th.on_text(failed, ctx)
     assert "недоступний" in failed.effective_message.edited[-1]
-    assert lh.TASK_KEY in ctx.user_data
+    assert svc.waiting.get(1, lh.KIND) == FORMAL.id
 
 
 async def test_a_long_text_is_accepted_only_as_a_letter(make_services):
