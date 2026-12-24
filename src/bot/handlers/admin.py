@@ -13,6 +13,7 @@ from telegram.ext import ContextTypes
 
 from bot.formatting import esc
 from bot.handlers.util import reply_html, services, user_id
+from bot.services import spending
 
 EVENT_LABELS = {
     "start": "старт",
@@ -87,7 +88,9 @@ def _pct(part: int, total: int) -> str:
     return f"{round(100 * part / total)}%" if total else "—"
 
 
-def format_report(report: dict, quality: list[dict], bugs: dict[str, int] | None = None) -> str:
+def format_report(
+    report: dict, quality: list[dict], bugs: dict[str, int] | None = None, money: list[str] | None = None
+) -> str:
     days = report["days"]
     lines = [
         f"📊 <b>Продуктова статистика за {days} дн.</b>",
@@ -134,6 +137,8 @@ def format_report(report: dict, quality: list[dict], bugs: dict[str, int] | None
         for q in quality:
             key = f"{q['model']} / {q['prompt_version']} / {q['type']} / {q['verdict']}"
             lines.append(f"• {esc(key)}: {q['n']}")
+    if money:
+        lines += ["", *money]
     if bugs is not None:
         lines += ["", f"🐞 <b>Звіти про помилки бота:</b> відкритих {bugs.get('open', 0)} → /bugs"]
     lines += ["", "Вивантаження подій за 30 днів: /export_stats"]
@@ -154,6 +159,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             svc.analytics.report(days),
             svc.corrections.quality_summary(),
             svc.bug_reports.counts() if svc.bug_reports is not None else None,
+            spending.report(svc.metrics.summary(days)),
         ),
     )
 

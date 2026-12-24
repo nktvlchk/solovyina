@@ -731,6 +731,7 @@ class MetricsRepository:
         "llm.calls",
         "speech.",
         "tts.",
+        "tokens.",
         "rate_limited",
     )
 

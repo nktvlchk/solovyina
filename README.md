@@ -82,11 +82,13 @@ The keyboard has six buttons: Слова, Граматика, Іспит B2, П�
 | Privacy | `/privacy`, `/delete_my_data`, retention, no names/usernames/message history |
 | "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days. Wrong answers of the users are shown as accuracy, not as failures of the bot |
+| Spending | `/stats` also shows what the Claude calls cost, by feature and model: the tokens of every answer are added up per day (no text, no user), the prices are in `src/bot/services/spending.py` |
+| Comparing models (`/compare`, admin only) | Runs 112 examples with a known answer through the present Claude Haiku and the new one: sentences with one mistake, right sentences that models like to «correct», phrases and rare words to translate. The same prompts and parsers as in the bot; a program checks the answers, not a model. Shows how many are right, the speed and the price, and sends a file with every example that went wrong. About half a dollar and up to 15 minutes a run. The examples were written by Claude and have not been read by a native speaker |
 | Bot description | The «About» line and the text of an empty chat live in `src/bot/app.py` (`ABOUT`, `DESCRIPTION`); the bot sends them to Telegram at the start if they have changed, so an edit made in @BotFather is overwritten |
 
 Commands: `/words`, `/grammar`, `/topics`, `/exam`, `/read`, `/listen`, `/letter`, `/speak`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
 `/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
-`/stats`, `/bugs`, `/export_bugs` (admin).
+`/stats`, `/compare`, `/bugs`, `/export_bugs` (admin).
 `/review` and `/practice` were removed: they, and the buttons of the old keyboard,
 bring the new keyboard and the menu of `/topics`. `/say` does the same as `/tr`.
 
@@ -162,7 +164,7 @@ PYTHONPATH=src python -m bot
 | `SPEECH_DAILY_MINUTES` | no | `30` | max minutes of speech recognised per day (all users) |
 | `SPEECH_USER_DAILY_MINUTES` | no | `15` | max minutes per user per day (in memory) |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
-| `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction) |
+| `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction). Claude Haiku 5.5 (`claude-haiku-5-5`) works too: the bot switches its thinking off, or the short answer limits would be spent on it |
 | `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
