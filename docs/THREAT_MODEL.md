@@ -9,7 +9,7 @@ The aim is to be strict where it matters and not to add ceremony elsewhere: this
 |---|---|---|
 | Texts, photos and voice of users | People send private letters to be checked | Not stored, except the fragments listed in `/privacy`; never in logs or statistics |
 | Saved words, mistakes, progress, 🐞 reports | Personal, linked to a Telegram ID | A user's command reads only the rows of that `user_id`; only admin commands see the 🐞 reports of others, and `/stats` shows totals; `/delete_my_data`, also in the backups; retention |
-| The class deck | Lesson materials are not ours to publish | A private gist; shown to admins, teachers and members of the class chat (`is_classmate`) |
+| The class deck | Lesson materials are not ours to publish | The bot shows it to admins, teachers and members of the class chat (`is_classmate`). It is stored in a *secret* gist, which is not private: whoever has the link can read it, so the link is a secret too |
 | Tokens and keys | Control of the bot, money | Only in Railway variables; masked in logs; `check_secrets.py`, gitleaks |
 | The budget for models and speech | One person could spend it all | Limits per day and per user, per minute, on the length of a text |
 
@@ -38,6 +38,7 @@ The aim is to be strict where it matters and not to add ceremony elsewhere: this
 - Telegram, Anthropic, ElevenLabs, Google, MyMemory and Wiktionary see what is sent to them.
 - The database is not encrypted separately: access to Railway is access to the data. The daily copies are on the same volume and,
   if `BACKUP_BUCKET` is set, in a private bucket of the same project, also not encrypted separately.
+- The class deck in a secret gist, for now. It moves to a closed place before the bot is advertised outside the class.
 - Limits per user are in memory and start again after a restart; the daily limits for everyone are in the database.
 - Someone who has left the class chat may see the deck until the cached membership runs out (`MEMBER_TTL`).
 - The bot can be used as a free translator. The limits bound the cost, that is enough.

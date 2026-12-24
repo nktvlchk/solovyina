@@ -25,11 +25,17 @@ The question we answer is not «what does it mean» but «how would a native spe
 8. **Works without paid services.** Without a model key the dictionary, practice, reading and listening stay.
 9. **Exam tasks are our own.** The format of telc, never its texts. We do not promise that our grades match an examiner's.
 
-## Not doing
+## Not now
 
-For now: a full course, a voice tutor, a score for pronunciation.
+Not rejected, only not started: until spring 2027 the work goes into practice for the B2 exam. The owner decides what is next.
 
-And the bot is not a replacement for a teacher or a translator, and not a chat about anything.
+- **A voice tutor**, a conversation and not a monologue. The closest of the three: it can grow out of «Говоріння»,
+  where the bot already listens and corrects. The first step is one follow-up question about what was said.
+- **A score for pronunciation.** The services we looked at in December 2026 do not check the stress in Ukrainian,
+  and a wrong score is worse than none.
+- **A full course.** It needs texts of our own, read by a native speaker, and people who ask for it.
+
+The bot is not a replacement for a teacher or a translator, and not a chat about anything.
 
 ## How we know it works
 

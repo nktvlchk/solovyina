@@ -3,7 +3,12 @@
 A Telegram bot for Russian speakers who are switching to Ukrainian. Python 3.11+, python-telegram-bot, SQLite, Claude.
 One maintainer, a public repository, a live bot with real users.
 
-**A merge to `main` deploys to production (Railway).** Never merge, push to `main` or deploy: open a PR, the owner merges.
+**A merge to `main` deploys to production (Railway).** Never push to `main` or deploy. Open a PR and ask the owner:
+merge it only after a clear «yes» to this very PR.
+
+**The plan is not in this repository.** It is `claude/roadmap.md` in the owner's Claude project «Бот Солов'їна». If you
+cannot read it, ask the owner what is planned before anything bigger than a fix. One session works on the bot at a
+time: look at the open PRs and fresh branches first.
 
 ## Read before you change
 
@@ -45,6 +50,12 @@ running bot: use the `verify` skill (`python scripts/chat.py /start`).
   and the privacy section of the README.
 - **Restarts.** Every deploy restarts the bot: `user_data` and `TextCache` are lost. What must survive goes into the
   button's data or the database.
+- **The class deck.** `drip.py` sends undated cards by their place in the deck: delete one, and every card after it
+  shifts in the class chat. Correct or hide a card, do not delete it. Never write to the class chat, and never put
+  old material into its queue.
+- **Lesson materials belong to the teacher**: not in the repository, tests or PRs, and not to any model or service
+  that the bot does not use already.
+- **Ukrainian written by a model** (exam texts, rules, words) is marked as not read by a native speaker until one has read it.
 - **Two READMEs.** A change of a feature goes to `README.md` and `README.uk.md`.
 - A bug fix comes with a test that fails without it.
 
