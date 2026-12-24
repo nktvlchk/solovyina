@@ -1,9 +1,11 @@
 import logging
 import socket
+from types import SimpleNamespace
 
 import pytest
+from telegram.error import TelegramError
 
-from bot.app import build_application
+from bot.app import ABOUT, DESCRIPTION, _set_description, build_application
 from bot.config import ConfigError, Settings
 from bot.logging_setup import RedactSecretsFilter
 from tests.conftest import make_settings
@@ -75,3 +77,34 @@ def test_repository_has_no_tracked_secrets():
         check=False,
     )
     assert result.returncode == 0, result.stdout
+
+
+class DescriptionBot:
+    def __init__(self, about="", text="", fail=False):
+        self.about, self.text, self.fail, self.sent = about, text, fail, []
+
+    async def get_my_short_description(self):
+        if self.fail:
+            raise TelegramError("no answer")
+        return SimpleNamespace(short_description=self.about)
+
+    async def get_my_description(self):
+        return SimpleNamespace(description=self.text)
+
+    async def set_my_short_description(self, text):
+        self.sent.append(text)
+
+    async def set_my_description(self, text):
+        self.sent.append(text)
+
+
+async def test_the_description_is_sent_only_when_it_has_changed():
+    assert len(ABOUT) <= 120 and len(DESCRIPTION) <= 512  # the limits of Telegram
+    for bot, sent in (
+        (DescriptionBot(), [ABOUT, DESCRIPTION]),
+        (DescriptionBot(ABOUT, "old"), [DESCRIPTION]),
+        (DescriptionBot(ABOUT, DESCRIPTION), []),
+        (DescriptionBot(fail=True), []),  # and the bot starts all the same
+    ):
+        await _set_description(bot)
+        assert bot.sent == sent

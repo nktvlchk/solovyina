@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from telegram import BotCommandScopeAllGroupChats
+from telegram.error import TelegramError
 from telegram.ext import Application, ApplicationBuilder
 
 from bot.config import Settings
@@ -225,6 +226,17 @@ async def _repair_cards(services: Services) -> None:
         logger.warning("card repair failed: %s", type(exc).__name__)
 
 
+async def _set_description(bot) -> None:
+    """What a new person reads before the first message. Only when it has changed."""
+    try:
+        if (await bot.get_my_short_description()).short_description != ABOUT:
+            await bot.set_my_short_description(ABOUT)
+        if (await bot.get_my_description()).description != DESCRIPTION:
+            await bot.set_my_description(DESCRIPTION)
+    except TelegramError as exc:  # the bot works with the old text too
+        logger.warning("description not set: %s", type(exc).__name__)
+
+
 def build_application(settings: Settings, services: Services | None = None) -> Application:
     from bot.handlers import register_handlers
 
@@ -239,6 +251,7 @@ def build_application(settings: Settings, services: Services | None = None) -> A
         app.bot_data["reminder_task"] = asyncio.create_task(reminder_loop(app.bot, services))
         await app.bot.set_my_commands(COMMANDS)
         await app.bot.set_my_commands(GROUP_COMMANDS, scope=BotCommandScopeAllGroupChats())
+        await _set_description(app.bot)
 
     async def post_shutdown(app: Application) -> None:
         for name in ("retention_task", "backup_task", "repair_task", "reminder_task"):
@@ -263,6 +276,18 @@ def build_application(settings: Settings, services: Services | None = None) -> A
     register_handlers(app)
     return app
 
+
+# On the bot's page and next to a link to it: up to 120 characters.
+ABOUT = "Переходите на українську? Перекладу, виправлю помилки й допоможу підготуватися до іспиту B2."
+# In an empty chat, above the «Start» button: up to 512 characters. The class
+# topics are not promised here: only the class sees them.
+DESCRIPTION = (
+    "Переходите з російської на українську? Я Солов'їна, допоможу 🐦\n\n"
+    "💬 Напишіть слово чи фразу — перекладу.\n"
+    "✍️ Надішліть свій текст — покажу помилки й поясню чому.\n"
+    "🎓 Готуєтеся до іспиту B2? Є читання, аудіювання, письмо й говоріння.\n\n"
+    "Натисніть кнопку внизу й напишіть перше слово."
+)
 
 # The command menu of a private chat. /tr is not here: a plain message is
 # translated anyway. /read, /listen, /letter and /speak open parts of /exam, /topics both kinds

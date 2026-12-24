@@ -81,7 +81,8 @@ The keyboard has six buttons: Слова, Граматика, Іспит B2, П�
 | Direction | auto-detection is only a hint; `unknown` → the bot asks; `/direction` pins it |
 | Privacy | `/privacy`, `/delete_my_data`, retention, no names/usernames/message history |
 | "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
-| Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days |
+| Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days. Wrong answers of the users are shown as accuracy, not as failures of the bot |
+| Bot description | The «About» line and the text of an empty chat live in `src/bot/app.py` (`ABOUT`, `DESCRIPTION`); the bot sends them to Telegram at the start if they have changed, so an edit made in @BotFather is overwritten |
 
 Commands: `/words`, `/grammar`, `/topics`, `/exam`, `/read`, `/listen`, `/letter`, `/speak`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
 `/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
