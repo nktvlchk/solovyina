@@ -254,7 +254,10 @@ python scripts/build_dictionary.py --check   # dictionary is reproducible
 pytest                                       # no network, no real keys
 pip-audit -r requirements.txt
 python scripts/check_secrets.py
+python scripts/chat.py /start                 # talk to the whole bot in the terminal, offline
 ```
+
+Principles of the project: [product](docs/PRODUCT.md), [design](docs/DESIGN.md), [threat model](docs/THREAT_MODEL.md).
 
 CI runs all of the above on every pull request
 ([.github/workflows/ci.yml](.github/workflows/ci.yml)), plus gitleaks.

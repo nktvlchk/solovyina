@@ -38,3 +38,8 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code: CLAUDE.md and .claude/skills are shared, the rest is personal
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
