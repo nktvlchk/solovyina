@@ -15,7 +15,7 @@ from bot.providers.base import ProviderError
 
 logger = logging.getLogger(__name__)
 
-CHECK_PROMPT_VERSION = "check-v4"
+CHECK_PROMPT_VERSION = "check-v5"
 TRANSLATE_PROMPT_VERSION = "translate-v4"
 EXPLAIN_PROMPT_VERSION = "explain-v1"
 IMAGE_PROMPT_VERSION = "image-v1"
@@ -26,7 +26,13 @@ IMAGE_PROMPT_VERSION = "image-v1"
 CORRECTION_RULES = """- "type": "calque" only for a word-for-word copy of a Russian phrase that Ukrainian says differently (приймати участь, на протязі тижня). Check it: say the phrase in correct Russian. If Russian builds it the same way as Ukrainian («мне было 33 года» = «мені було 33 роки»), it is not a calque: a wrong case, ending or preposition is "grammar".
 - "replacement": change as little as possible. If only the form is wrong, keep the author's own word: «довів клієнту до» -> «довів клієнта до», not another verb.
 - "explanation": say why, in everyday words, with the question of the case or the rule: «Вік: кому? — мені. Тут давальний відмінок». Never just repeat the replacement.
-- Parallel forms are both correct: вчилися / вчились, учневі / учню. Never correct one into the other, not even as a suggestion, and never count it as a mistake."""
+- Parallel forms are both correct: вчилися / вчились, учневі / учню. Never correct one into the other, not even as a suggestion, and never count it as a mistake.
+- Before you call a text correct, check what a Russian speaker does not notice, because the sentence still reads smoothly:
+  1. the case and the preposition the verb asks for in Ukrainian, not in Russian: хворіти на що, навчатися чого, дякувати кому, іспит з чого;
+  2. the hour: о котрій — «о восьмій», not «в вісім годин»;
+  3. a Russian verb in a set phrase: ставити питання (not задавати), вмикати й вимикати світло (not включати, виключати), підбивати підсумки (not підводити), ставитися до людей (not відноситися), вживати заходів (not приймати міри);
+  4. comparison: старший за мене or від мене, not «старше мене»; найкращий, not «самий кращий»;
+  5. words that are Russian in Ukrainian spelling: співпадіння instead of збіг, слідуючий instead of наступний, якщо б instead of якби."""
 
 # The scale of the telc practice test in our own words. An earlier version said
 # «C = only partly»: harsher than the test, where C means «mostly does not fit».
@@ -214,7 +220,7 @@ Many Ukrainian words have none of the letters і, ї, є, ґ ("наче", "ма�
 For "uk" the translation must be Russian, for "ru" it must be Ukrainian: never a synonym or another form in the same language. Use real dictionary words only, never invent a word by copying the spelling of the original.
 Return ONLY a JSON object: {"source": "uk" or "ru", "translation": "<translated text>"}"""
 
-LETTER_PROMPT_VERSION = "letter-v3"
+LETTER_PROMPT_VERSION = "letter-v4"
 
 LETTER_SYSTEM = (
     """You grade one text of a B2 writing exam in Ukrainian (the format of telc Ukrainisch B2). The candidate is a Russian speaker.
@@ -269,7 +275,7 @@ corrections: the most important first, at most 8. severity "error" only for clea
 Write every comment, advice and explanation in Ukrainian only, simply, up to 20 words each, to the candidate as "ви". If the text is not in Ukrainian, every grade is D."""
 )
 
-SPEECH_PROMPT_VERSION = "speech-v3"
+SPEECH_PROMPT_VERSION = "speech-v4"
 
 SPEECH_SYSTEM = (
     """You grade one monologue of a B2 speaking exam in Ukrainian (the format of telc Ukrainisch B2). The candidate is a Russian speaker.
@@ -329,6 +335,9 @@ LETTER_TIMEOUT_SECONDS = 180.0
 # thinking counts towards max_tokens: the short limits below would leave no answer.
 THINKS_UNLESS_TOLD = "claude-haiku-5"
 THINKING_TOKENS = 2000
+# Where a little thinking pays off. Compared on 24.12.2026 (see docs/models.md): with it
+# Haiku 5.5 corrected 34 mistakes of 40, without it 30; translations were good without it.
+THINKS_ABOUT = frozenset({"check", "explain"})
 
 _LANG_NAMES = {"uk": "Ukrainian", "ru": "Russian"}
 
@@ -348,7 +357,7 @@ class AnthropicProvider:
         timeout: float = 30.0,
         lesson_model: str | None = None,
         count=None,
-        effort: str | None = None,
+        thinks: frozenset[str] | None = None,
     ):
         from anthropic import AsyncAnthropic  # optional dependency at runtime
 
@@ -357,7 +366,7 @@ class AnthropicProvider:
         # stronger model for those calls only. If it fails, the usual model is tried.
         self.lesson_model = lesson_model or model
         self._count = count  # (kind, model, input tokens, output tokens), see services/spending.py
-        self._effort = effort  # of the usual model; None: it answers without thinking first
+        self._thinks = THINKS_ABOUT if thinks is None else thinks  # kinds of requests, usual model
         self._client = AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=1)
 
     async def _ask(
@@ -373,8 +382,8 @@ class AnthropicProvider:
         options: dict = {"timeout": timeout} if timeout else {}
         model = model or self.model
         if model == self.model and model.startswith(THINKS_UNLESS_TOLD):
-            if self._effort:
-                effort, max_tokens = self._effort, max_tokens + THINKING_TOKENS
+            if kind in self._thinks:
+                effort, max_tokens = "low", max_tokens + THINKING_TOKENS
             else:
                 options["thinking"] = {"type": "disabled"}
         if effort:

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from bot.models.correction import ParseError, Severity, parse_check_response
+from bot.models.explanation import ExplanationParseError, parse_explanation
 from bot.providers.base import ProviderError
-from bot.services.compare_data import PHRASES, RIGHT, WORDS, WRONG
+from bot.services import compare_data as data
 from bot.services.spending import cost, dollars
 from bot.services.translation import _parse_auto
 
@@ -27,26 +29,25 @@ PAUSE_SECONDS = 20  # after a refused request, most likely the limit per minute
 class Variant:
     title: str
     model: str
-    effort: str | None = None
-    words_only: bool = False
 
 
-def variants(strong: str) -> tuple[Variant, ...]:
-    return (
-        Variant("Haiku 4.5", "claude-haiku-4-5-20251001"),
-        Variant("Haiku 5.5", "claude-haiku-5-5"),
-        Variant("Haiku 5.5, думає", "claude-haiku-5-5", effort="low"),
-        Variant("Слова зараз", strong, effort="low", words_only=True),
-    )
+VARIANTS = (
+    Variant("Зараз: Haiku 4.5", "claude-haiku-4-5-20251001"),
+    Variant("План: Haiku 5.5", "claude-haiku-5-5"),
+)
+
+
+@dataclass(frozen=True)
+class Example:
+    text: str
+    method: str  # of the provider
+    judge: Callable[[str], str | None]  # None: the answer is right, otherwise what is wrong with it
 
 
 @dataclass
 class Score:
     variant: Variant
-    fixed: int = 0  # mistakes corrected as they should be
-    spoiled: int = 0  # right sentences with a «mistake» found
-    phrases: int = 0
-    words: int = 0
+    right: Counter = field(default_factory=Counter)  # group -> how many
     dead: bool = False  # the very first example got no answer: the rest are not tried
     failed: int = 0  # no answer, or one that cannot be read
     seconds: list[float] = field(default_factory=list)
@@ -65,7 +66,6 @@ def _has(text: str, options: tuple[str, ...]) -> bool:
 
 
 def judge_wrong(raw: str, sentence: str, wrong: str, right: tuple[str, ...]) -> str | None:
-    """None if the mistake is corrected, otherwise what the model made of the sentence."""
     corrected = parse_check_response(raw, sentence).corrected_text
     if _has(corrected, right) and not _has(f"{corrected} ", (wrong,)):
         return None
@@ -73,10 +73,9 @@ def judge_wrong(raw: str, sentence: str, wrong: str, right: tuple[str, ...]) -> 
 
 
 def judge_right(raw: str, sentence: str) -> str | None:
-    """None if the sentence is left alone; advice on style is allowed."""
-    errors = [
-        fix for fix in parse_check_response(raw, sentence).corrections if fix.severity is Severity.ERROR
-    ]
+    """Advice on style is allowed, a «mistake» is not."""
+    fixes = parse_check_response(raw, sentence).corrections
+    errors = [fix for fix in fixes if fix.severity is Severity.ERROR]
     return "; ".join(f"{fix.original} → {fix.replacement}" for fix in errors) or None
 
 
@@ -87,98 +86,85 @@ def judge_translation(raw: str, needed: tuple[str, ...], banned: tuple[str, ...]
     return None if _has(answer[1], needed) and not _has(answer[1], banned) else answer[1]
 
 
-async def run(variant: Variant, provider, score: Score, tick: Callable[[], None] = lambda: None) -> Score:
+def judge_stress(raw: str, word: str, stressed: str) -> str | None:
+    try:
+        told = parse_explanation(raw, word).stress
+    except ExplanationParseError as exc:
+        raise ParseError(str(exc)) from None
+    return None if told.casefold() == stressed else told or "без наголосу"
+
+
+def _wrong(examples) -> tuple[Example, ...]:
+    return tuple(Example(row[0], "check", lambda raw, row=row: judge_wrong(raw, *row)) for row in examples)
+
+
+def _right(examples) -> tuple[Example, ...]:
+    return tuple(Example(text, "check", lambda raw, text=text: judge_right(raw, text)) for text in examples)
+
+
+def _translated(examples) -> tuple[Example, ...]:
+    return tuple(
+        Example(row[0], "translate_auto", lambda raw, row=row: judge_translation(raw, *row[1:]))
+        for row in examples
+    )
+
+
+GROUPS = {
+    "виправив помилок, нові приклади": _wrong(data.WRONG_2),
+    "не зіпсував правильних, нові приклади": _right(data.RIGHT_2),
+    "виправив помилок, минулі приклади": _wrong(data.WRONG),
+    "не зіпсував правильних, минулі приклади": _right(data.RIGHT),
+    "добре переклав фраз": _translated(data.PHRASES),
+    "переклав рідкісних слів": _translated(data.WORDS),
+    "правильний наголос у «Поясни слово»": tuple(
+        Example(row[0], "explain_word", lambda raw, row=row: judge_stress(raw, *row)) for row in data.STRESSED
+    ),
+}
+SIZE = sum(map(len, GROUPS.values()))
+
+
+async def run(provider, score: Score, tick: Callable[[], None] = lambda: None) -> Score:
     """All examples through one provider. `score.count` must be the counter of the provider."""
     gate = asyncio.Semaphore(AT_ONCE)
 
-    async def one(name: str, ask, judge, good) -> None:
+    async def one(group: str, example: Example) -> None:
         async with gate:
-            for attempt in range(0 if score.dead else TRIES):
-                started = time.monotonic()
-                try:
-                    problem = judge(await ask())
-                except ProviderError:
-                    if attempt + 1 < TRIES:
-                        await asyncio.sleep(PAUSE_SECONDS)
-                    continue
-                except ParseError:
-                    score.failed += 1
-                    score.notes.append(f"{name}: відповідь не читається")
-                else:
-                    score.seconds.append(time.monotonic() - started)
-                    good(problem is None)
-                    if problem is not None:
-                        score.notes.append(f"{name}: {problem}")
-                break
+            note = await _ask(provider, score, example)
+            if note is None:
+                score.right[group] += 1
             else:
-                score.dead = not score.seconds
-                score.failed += 1
-                score.notes.append(f"{name}: немає відповіді")
+                score.notes.append(f"[{group}] {example.text}: {note}")
         tick()
 
-    def add(name: str):
-        def good(ok: bool) -> None:
-            # «spoiled» counts the bad ones, the rest count the good ones
-            setattr(score, name, getattr(score, name) + (ok != (name == "spoiled")))
-
-        return good
-
-    jobs = [
-        one(
-            f"[слово] {word}",
-            lambda word=word: provider.translate_auto(word),
-            lambda raw, needed=needed: judge_translation(raw, needed),
-            add("words"),
-        )
-        for word, needed in WORDS
-    ]
-    if not variant.words_only:
-        jobs += [
-            one(
-                f"[помилка] {sentence}",
-                lambda sentence=sentence: provider.check(sentence),
-                lambda raw, case=(sentence, wrong, right): judge_wrong(raw, *case),
-                add("fixed"),
-            )
-            for sentence, wrong, right in WRONG
-        ]
-        jobs += [
-            one(
-                f"[без помилок] {sentence}",
-                lambda sentence=sentence: provider.check(sentence),
-                lambda raw, sentence=sentence: judge_right(raw, sentence),
-                add("spoiled"),
-            )
-            for sentence in RIGHT
-        ]
-        jobs += [
-            one(
-                f"[переклад] {phrase}",
-                lambda phrase=phrase: provider.translate_auto(phrase),
-                lambda raw, needed=needed, banned=banned: judge_translation(raw, needed, banned),
-                add("phrases"),
-            )
-            for phrase, needed, banned in PHRASES
-        ]
-    await asyncio.gather(*jobs)
+    await asyncio.gather(*(one(group, example) for group, examples in GROUPS.items() for example in examples))
     return score
 
 
-def size(variant: Variant) -> int:
-    return len(WORDS) if variant.words_only else len(WORDS) + len(WRONG) + len(RIGHT) + len(PHRASES)
+async def _ask(provider, score: Score, example: Example) -> str | None:
+    for attempt in range(0 if score.dead else TRIES):
+        if attempt:
+            await asyncio.sleep(PAUSE_SECONDS)
+        started = time.monotonic()
+        try:
+            raw = await getattr(provider, example.method)(example.text)
+        except ProviderError:
+            continue
+        score.seconds.append(time.monotonic() - started)
+        try:
+            return example.judge(raw)
+        except ParseError:
+            score.failed += 1
+            return "відповідь не читається"
+    score.dead = not score.seconds
+    score.failed += 1
+    return "немає відповіді"
 
 
 def summary(scores: list[Score]) -> str:
     lines = ["⚖️ <b>Порівняння моделей</b>"]
     for score in scores:
         lines += ["", f"<b>{score.variant.title}</b>"]
-        if not score.variant.words_only:
-            lines += [
-                f"• виправив помилок: {score.fixed} з {len(WRONG)}",
-                f"• зіпсував правильних речень: {score.spoiled} з {len(RIGHT)}",
-                f"• добре переклав фраз: {score.phrases} з {len(PHRASES)}",
-            ]
-        lines.append(f"• переклав рідкісних слів: {score.words} з {len(WORDS)}")
+        lines += [f"• {group}: {score.right[group]} з {len(examples)}" for group, examples in GROUPS.items()]
         if score.failed:
             lines.append(f"• без відповіді: {score.failed}")
         middle = sorted(score.seconds)[len(score.seconds) // 2] if score.seconds else 0
