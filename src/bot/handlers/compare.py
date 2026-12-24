@@ -24,11 +24,7 @@ def make_provider(svc, variant: compare.Variant, score: compare.Score):
     from bot.providers.anthropic import AnthropicProvider
 
     return AnthropicProvider(
-        svc.settings.anthropic_api_key,
-        variant.model,
-        lesson_model=variant.model,
-        count=score.count,
-        effort=variant.effort,
+        svc.settings.anthropic_api_key, variant.model, lesson_model=variant.model, count=score.count
     )
 
 
@@ -40,13 +36,13 @@ async def cmd_compare(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if not svc.settings.anthropic_api_key:
         await update.effective_message.reply_text("🔒 Немає ключа мовної моделі.")
         return
-    total = sum(compare.size(variant) for variant in compare.variants(svc.settings.llm_lesson_model))
+    total = compare.SIZE * len(compare.VARIANTS)
     await reply_html(
         update.effective_message,
         "⚖️ <b>Порівняння моделей</b>\n\n"
-        "Проганяю ті самі приклади через Haiku 4.5 і Haiku 5.5: речення з помилкою, речення без помилок, "
-        "фрази для перекладу й рідкісні слова. Відповіді відомі заздалегідь, рахує програма.\n\n"
-        f"Це {total} запитів, приблизно пів долара й до 15 хвилин. Ботом тим часом можна користуватися.",
+        "Проганяю ті самі приклади через нинішню модель і ту, на яку плануємо перейти: речення з помилкою "
+        "й без, фрази, рідкісні слова, наголоси. Відповіді відомі заздалегідь, рахує програма.\n\n"
+        f"Це {total} запитів, до 30 центів і кілька хвилин. Ботом тим часом можна користуватися.",
         reply_markup=InlineKeyboardMarkup([[button("▶️ Почати", "cmp:go")]]),
     )
 
@@ -70,8 +66,7 @@ async def on_compare_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     svc, message = services(context), update.effective_message
-    chosen = compare.variants(svc.settings.llm_lesson_model)
-    total, done = sum(map(compare.size, chosen)), [0]
+    total, done = compare.SIZE * len(compare.VARIANTS), [0]
     status = await message.reply_text(f"⏳ 0 з {total}")
 
     def tick() -> None:
@@ -85,12 +80,9 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     counter = asyncio.create_task(show())
     try:
-        scores = [compare.Score(variant) for variant in chosen]
+        scores = [compare.Score(variant) for variant in compare.VARIANTS]
         await asyncio.gather(
-            *(
-                compare.run(score.variant, make_provider(svc, score.variant, score), score, tick)
-                for score in scores
-            )
+            *(compare.run(make_provider(svc, score.variant, score), score, tick) for score in scores)
         )
     finally:
         counter.cancel()

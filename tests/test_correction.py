@@ -155,4 +155,4 @@ def test_check_prompt_requires_ukrainian_explanations():
 
     assert "in Ukrainian only, never in Russian" in CHECK_SYSTEM
     assert "in Russian>" not in CHECK_SYSTEM
-    assert CHECK_PROMPT_VERSION == "check-v4"
+    assert CHECK_PROMPT_VERSION == "check-v5"

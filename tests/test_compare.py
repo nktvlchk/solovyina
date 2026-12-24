@@ -10,7 +10,8 @@ from bot.handlers import compare as ch
 from bot.providers.anthropic import THINKING_TOKENS, AnthropicProvider
 from bot.providers.base import ProviderError
 from bot.services import compare, spending
-from bot.services.compare_data import PHRASES, RIGHT, WORDS, WRONG
+from bot.services import compare_data as data
+from bot.services.stress import Stress
 from tests.conftest import make_context, make_update
 
 OLD, NEW = "claude-haiku-4-5-20251001", "claude-haiku-5-5"
@@ -42,7 +43,7 @@ class Ideal:
 
     async def check(self, text):
         self._spend()
-        for sentence, wrong, right in WRONG:
+        for sentence, wrong, right in data.WRONG + data.WRONG_2:
             if sentence == text and not self.lazy:
                 fixed = sentence.replace(wrong, f"{right[0]} ")
                 return check_answer(fixed, wrong.strip(), right[0])
@@ -50,8 +51,14 @@ class Ideal:
 
     async def translate_auto(self, text):
         self._spend()
-        known = {phrase: needed for phrase, needed, _ in PHRASES} | dict(WORDS)
+        known = {phrase: needed for phrase, needed, _ in data.PHRASES} | dict(data.WORDS)
         return json.dumps({"source": "ru", "translation": "не знаю" if self.lazy else known[text][0]})
+
+    async def explain_word(self, word):
+        self._spend()
+        stress = word if self.lazy else dict(data.STRESSED)[word]
+        entry = {"word": word, "stress": stress, "definitions": ["пояснення"], "example": "Речення."}
+        return json.dumps(entry)
 
 
 @pytest.fixture(autouse=True)
@@ -60,30 +67,33 @@ def no_pause(monkeypatch):
 
 
 def test_the_examples_are_what_they_say():
-    assert [len(part) for part in (WRONG, RIGHT, PHRASES, WORDS)] == [40, 40, 20, 12]
-    for sentence, wrong, right in WRONG:
+    assert [len(examples) for examples in compare.GROUPS.values()] == [30, 30, 40, 40, 20, 12, 12]
+    for sentence, wrong, right in data.WRONG + data.WRONG_2:
         assert sentence.count(wrong) == 1 and right
-    assert not {sentence for sentence, _, _ in WRONG} & set(RIGHT)
-    # The main model gets only what is longer than a few words, as in the bot.
-    assert all(len(phrase.split()) > 4 for phrase, _, _ in PHRASES)
+    texts = [row[0] for row in data.WRONG + data.WRONG_2] + [*data.RIGHT, *data.RIGHT_2]
+    assert len(set(texts)) == len(texts)
+    # The usual model gets only what is longer than a few words, as in the bot.
+    assert all(len(phrase.split()) > 4 for phrase, _, _ in data.PHRASES)
+    stress = Stress.load()
+    assert all(stress.mark(word) == stressed for word, stressed in data.STRESSED)
 
 
-async def test_a_perfect_model_gets_everything_and_a_lazy_one_nothing():
-    variant = compare.variants("strong")[0]
-    best, worst = compare.Score(variant), compare.Score(variant)
-    await compare.run(variant, Ideal(best), best)
-    await compare.run(variant, Ideal(worst, lazy=True), worst)
-    assert best.notes == []
-    assert (best.fixed, best.spoiled, best.phrases, best.words, best.failed) == (40, 0, 20, 12, 0)
-    assert (worst.fixed, worst.spoiled, worst.phrases, worst.words) == (0, 0, 0, 0)
-    assert len(worst.notes) == 72 and "не помітив" in compare.details([worst])
+async def test_a_perfect_model_gets_everything_and_a_lazy_one_only_what_was_right():
+    best, worst = (compare.Score(compare.VARIANTS[0]) for _ in range(2))
+    await compare.run(Ideal(best), best)
+    await compare.run(Ideal(worst, lazy=True), worst)
+    assert best.notes == [] and best.failed == 0
+    assert best.right == {group: len(examples) for group, examples in compare.GROUPS.items()}
+    assert sum(worst.right.values()) == 70  # the sentences without a mistake
+    assert len(worst.notes) == compare.SIZE - 70 and "не помітив" in compare.details([worst])
     text = compare.summary([best, worst])
-    assert "виправив помилок: 40 з 40" in text and "виправив помилок: 0 з 40" in text
-    assert "0,0 с, $0.17 за все" in text  # 112 answers, 1000 + 100 tokens each
+    assert "виправив помилок, нові приклади: 30 з 30" in text
+    assert "виправив помилок, нові приклади: 0 з 30" in text
+    assert "0,0 с, $0.28 за все" in text  # 184 answers, 1000 + 100 tokens each
 
 
 def test_a_right_sentence_may_get_advice_but_not_a_correction():
-    sentence = RIGHT[0]
+    sentence = data.RIGHT[0]
     advice = check_answer(sentence, "Діти", "Малюки", severity="suggestion")
     assert compare.judge_right(advice, sentence) is None
     wrong = check_answer("Діти вчились в іншій школі.", "у сусідній", "в іншій")
@@ -97,11 +107,10 @@ def test_a_banned_word_spoils_a_translation():
 
 
 async def test_a_model_that_is_not_there_is_given_up_soon():
-    variant = compare.variants("strong")[1]
-    score = compare.Score(variant)
+    score = compare.Score(compare.VARIANTS[1])
     provider = Ideal(score, broken=True)
-    await compare.run(variant, provider, score)
-    assert score.failed == compare.size(variant)
+    await compare.run(provider, score)
+    assert score.failed == compare.SIZE
     assert provider.asked <= compare.TRIES * compare.AT_ONCE
 
 
@@ -124,7 +133,7 @@ async def test_only_an_admin_can_start_it_and_it_asks_first(make_services, monke
     asked = make_update("/compare", user_id=999)
     await ch.cmd_compare(asked, ctx)
     sent = asked.effective_message.sent[0]
-    assert "348 запитів" in sent["text"] and started == []
+    assert "368 запитів" in sent["text"] and started == []
 
     files = []
 
@@ -134,11 +143,10 @@ async def test_only_an_admin_can_start_it_and_it_asks_first(make_services, monke
     go = make_update(callback=sent["reply_markup"].inline_keyboard[0][0].callback_data, user_id=999)
     go.effective_message.reply_document = reply_document
     await ch.on_compare_callback(go, ctx)
-    assert started == ["Haiku 4.5", "Haiku 5.5", "Haiku 5.5, думає", "Слова зараз"]
+    assert started == ["Зараз: Haiku 4.5", "План: Haiku 5.5"]
     assert "Порівняння моделей" in go.effective_message.sent[-1]["text"] and "Усе як треба" in files[0]
-    data = ctx.application.bot_data
-    assert data.get(ch.RUNNING) is None
-    data[ch.RUNNING] = True
+    assert ctx.application.bot_data.get(ch.RUNNING) is None
+    ctx.application.bot_data[ch.RUNNING] = True
     again = make_update(callback="cmp:go", user_id=999)
     await ch.on_compare_callback(again, ctx)
     assert again.callback_query.answers == ["Порівняння вже йде."]
@@ -162,18 +170,19 @@ def _provider(model, count=None, **settings):
     return provider, asked
 
 
-async def test_the_new_haiku_does_not_spend_the_answer_on_thinking():
+async def test_the_new_haiku_thinks_a_little_where_it_helps_and_not_at_all_elsewhere():
     old, asked_old = _provider(OLD)
     await old.check("текст")
-    assert "thinking" not in asked_old[0]
+    assert "thinking" not in asked_old[0] and "output_config" not in asked_old[0]
     new, asked = _provider(NEW)
     await new.check("текст")
-    await new.review_letter("лист")  # the strong model: thinking cannot be switched off there
-    assert asked[0]["thinking"] == {"type": "disabled"} and "output_config" not in asked[0]
-    assert "thinking" not in asked[1] and asked[1]["output_config"] == {"effort": "medium"}
-    thinking, asked = _provider(NEW, effort="low")
-    await thinking.check("текст")
-    assert asked[0]["output_config"] == {"effort": "low"} and "thinking" not in asked[0]
+    await new.explain_word("слово")
+    await new.translate_auto("одне довге речення для перекладу")
+    await new.review_letter("лист")  # the strong model
+    assert [call.get("output_config") for call in asked] == [
+        {"effort": "low"}, {"effort": "low"}, None, {"effort": "medium"},
+    ]  # fmt: skip
+    assert [call.get("thinking") for call in asked] == [None, None, {"type": "disabled"}, None]
     assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
 
 
