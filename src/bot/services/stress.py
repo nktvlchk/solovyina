@@ -106,8 +106,9 @@ class Stress:
         return marked if longer and marked.count(ACUTE) == len(longer) else ""
 
     def variants(self, word: str, part_of_speech: str = "") -> list[str]:
-        """For a word on its own that word() is not certain of: за́мок and замо́к, but only
-        бі́лка, because білка́ is a form of another word. scripts/build_stress.py picks them."""
+        """For a word on its own, if it has more than one: за́мок and замо́к, по́милка and
+        поми́лка, but only бі́лка, because білка́ is a form of another word. Ask this before
+        word(), which knows one of the two right ones. scripts/build_stress.py picks them."""
         plain = _APOSTROPHES.sub("'", word.lower())
         if self._variants is None:
             return []
