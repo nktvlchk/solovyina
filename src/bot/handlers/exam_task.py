@@ -19,7 +19,7 @@ def started_now() -> str:
     return format(int(time.time()), "x")
 
 
-async def edit_html(update: Update, text: str, markup: InlineKeyboardMarkup) -> None:
+async def edit_html(update: Update, text: str, markup: InlineKeyboardMarkup | None) -> None:
     try:
         await update.callback_query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
     except BadRequest as exc:
@@ -36,6 +36,11 @@ async def show_menu(
         await edit_html(update, text, markup)
     else:
         await reply_html(update.effective_message, text, reply_markup=markup)
+
+
+def is_checked(context: ContextTypes.DEFAULT_TYPE, attempt: str) -> bool:
+    """The answers of this attempt («reading:1-1:<started>») are already shown."""
+    return attempt in context.user_data.get(CHECKED, [])
 
 
 def record_results(

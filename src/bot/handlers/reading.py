@@ -1,19 +1,24 @@
 """📰 Читання B2: passages, questions with buttons, a check at the end (/read).
 
-As at the exam, nothing is said until the last question. One message holds the
-task and is edited in place; an article (part 3) stays above it as a message of
-its own. The buttons carry the answers given so far, see services/reading.py.
+As at the exam, nothing is said until the last question. An answered question
+shrinks to one line with «Змінити», the next one comes below as a new message:
+a text that changed in place went unnoticed. The buttons carry the answers given
+so far, so a restart loses nothing; the same answers are kept in memory for two
+taps in a row and for a change of an earlier answer.
 """
 
 from __future__ import annotations
 
+import contextlib
 import time
+from dataclasses import dataclass
 
-from telegram import InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Message, Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line, points
-from bot.handlers.exam_task import edit_html, record_results, show_menu, started_now
+from bot.handlers.exam_task import edit_html, is_checked, record_results, show_menu, started_now
 from bot.handlers.util import button, reply_html, services, track, user_id
 from bot.services.exam_tasks import POINTS, is_done
 from bot.services.reading import (
@@ -37,6 +42,17 @@ MENU = (
     "Тексти навчальні: імена, міста й події вигадані."
 )
 ICONS = {"1": "🏷", "2": "☝️", "3": "📄"}
+CHECKED = "Цю частину вже перевірено. Щоб спробувати ще раз, натисніть «🔁 Ще варіант»."
+OPEN = "reading_open"
+
+
+@dataclass
+class Open:
+    """The part the user is in the middle of."""
+
+    attempt: str
+    letters: str  # the answers so far
+    waiting: Message | None = None  # the question without an answer
 
 
 def menu_keyboard(stats: dict) -> InlineKeyboardMarkup:
@@ -63,13 +79,15 @@ def format_article(task: Task) -> str:
     return f"📄 <b>{esc_line(task.title)}</b>\n\n{paragraphs}"
 
 
-def format_question(task: Task, letters: str) -> str:
-    number = len(letters)
+def format_question(task: Task, letters: str, number: int | None = None) -> str:
+    """The next question, or an answered one that is being changed."""
+    number = len(letters) if number is None else number
     question = task.questions[number]
+    others = letters[:number] + letters[number + 1 :]
     head = f"📰 <b>Частина {task.part.id}</b> · {number + 1} з {len(task.questions)}"
     options = []
     for letter, option in zip(LETTERS, question.options, strict=False):
-        used = " <i>(вже обрано)</i>" if task.part.id == "1" and letter in letters else ""
+        used = " <i>(вже обрано)</i>" if task.part.id == "1" and letter in others else ""
         options.append(f"<b>{letter}</b>  {esc_line(option)}{used}")
     if task.article:
         return "\n".join([head, "", f"<b>{esc(question.text)} …</b>", "", *options])
@@ -78,18 +96,39 @@ def format_question(task: Task, letters: str) -> str:
     return "\n".join([head, "", esc(question.text), "", *options])
 
 
+def _in_rows(buttons: list) -> list[list]:
+    return [buttons[start : start + 5] for start in range(0, len(buttons), 5)]
+
+
 def question_keyboard(task: Task, letters: str, started: str) -> InlineKeyboardMarkup:
-    question = task.questions[len(letters)]
+    options = LETTERS[: len(task.questions[len(letters)].options)]
+    rows = _in_rows([button(letter, f"rd:q:{task.id}:{letters}{letter}:{started}") for letter in options])
+    return InlineKeyboardMarkup(rows if letters else [*rows, [button("⬅️ Назад", "rd:m")]])
+
+
+def change_keyboard(task: Task, letters: str, number: int, started: str) -> InlineKeyboardMarkup:
+    before = letters[: number + 1]
     buttons = [
-        button(letter, f"rd:q:{task.id}:{letters}{letter}:{started}")
-        for letter in LETTERS[: len(question.options)]
+        button(
+            f"● {letter}" if letter == letters[number] else letter,
+            f"rd:s:{task.id}:{letter}:{before}:{started}",
+        )
+        for letter in LETTERS[: len(task.questions[number].options)]
     ]
-    rows = [buttons[start : start + 5] for start in range(0, len(buttons), 5)]
-    if letters:
-        rows.append([button("⬅️ Попереднє", f"rd:q:{task.id}:{letters[:-1]}:{started}")])
-    else:
-        rows.append([button("⬅️ Назад", "rd:m")])
-    return InlineKeyboardMarkup(rows)
+    return InlineKeyboardMarkup(_in_rows(buttons))
+
+
+def format_answered(task: Task, letters: str, number: int) -> str:
+    question = task.questions[number]
+    name = f"Речення {number + 1}: {esc(question.text)} …" if task.article else f"Текст {number + 1}"
+    return f"📰 {name} → <b>{_answer(question, LETTERS.index(letters[number]))}</b>"
+
+
+def answered_keyboard(task: Task, letters: str, number: int, started: str) -> InlineKeyboardMarkup | None:
+    """Nothing after the last answer: the check comes at once."""
+    if number + 1 == len(task.questions):
+        return None
+    return InlineKeyboardMarkup([[button("✏️ Змінити", f"rd:e:{task.id}:{letters[: number + 1]}:{started}")]])
 
 
 def format_result(task: Task, answers: list[int], minutes: int | None) -> str:
@@ -135,12 +174,16 @@ async def _menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: boo
 
 
 async def on_reading_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """rd:m menu in place · rd:n menu below · rd:p:<part>[:<seen>] a task ·
-    rd:q:<task>:<answers>:<started> the next question or the result · rd:v:<task>:<n> a passage."""
+    """rd:m menu in place · rd:n menu below · rd:p:<part>[:<seen>] a task · rd:v:<task>:<n> a passage ·
+    rd:q:<task>:<answers>:<started> an answer, the last of the answers · rd:e:<task>:<answers>:<started>
+    the last of them is to be changed · rd:s:<task>:<letter>:<answers>:<started> it is changed."""
     query = update.callback_query
-    await query.answer()
     action, _, rest = query.data.partition(":")[2].partition(":")
     head, _, tail = rest.partition(":")
+    if action in ("e", "s") and is_checked(context, f"reading:{head}:{tail.rpartition(':')[2]}"):
+        await query.answer(CHECKED, show_alert=True)
+        return
+    await query.answer()
     if action == "p" and head in PARTS:
         await _open(update, context, head, tail)
         return
@@ -150,11 +193,18 @@ async def on_reading_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         text = f"🔎 <b>{esc_line(question.options[question.right])}</b>\n\n{esc(question.text)}\n\n"
         await reply_html(update.effective_message, f"{text}<i>{esc_line(question.reason)}</i>")
         return
-    if action == "q" and task is not None:
-        letters, _, started = tail.partition(":")
-        answers = read_answers(task, letters)
-        if answers is not None:
-            await _step(update, context, task, letters, answers, started)
+    if action == "s":
+        letter, _, tail = tail.partition(":")
+    letters, _, started = tail.partition(":")
+    if task is not None and action in ("q", "e", "s") and read_answers(task, letters) is not None:
+        if action == "q":
+            await _answered(update, context, task, letters, started)
+            return
+        if letters and action == "e":
+            await _change(update, context, task, letters, started)
+            return
+        if letters and read_answers(task, letters[:-1] + letter) is not None and len(letter) == 1:
+            await _changed(update, context, task, letters, letter, started)
             return
     await _menu(update, context, edit=action != "n")
 
@@ -172,17 +222,79 @@ async def _open(update: Update, context: ContextTypes.DEFAULT_TYPE, part_id: str
     await reply_html(update.effective_message, text, reply_markup=markup)
 
 
-async def _step(
+def _open_part(context: ContextTypes.DEFAULT_TYPE, task: Task, started: str) -> Open | None:
+    """None: after a restart, or if another part was opened meanwhile."""
+    part = context.user_data.get(OPEN)
+    return part if part is not None and part.attempt == f"{task.id}:{started}" else None
+
+
+async def _answered(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task, letters: str, started: str
+) -> None:
+    if not letters:  # «⬅️ Попереднє» of the messages before this version
+        await edit_html(update, format_question(task, ""), question_keyboard(task, "", started))
+        return
+    number = len(letters) - 1
+    part = _open_part(context, task, started)
+    if part is not None:
+        if len(part.letters) != number:  # the second of two quick taps
+            return
+        letters = part.letters + letters[-1]  # an earlier answer may have been changed
+    part = context.user_data[OPEN] = Open(f"{task.id}:{started}", letters)
+    await edit_html(
+        update, format_answered(task, letters, number), answered_keyboard(task, letters, number, started)
+    )
+    if number + 1 < len(task.questions):
+        await _ask(update, part, task, started)
+        return
+    answers = read_answers(task, letters)
+    marks = score(task, answers)
+    record_results(update, context, "reading", task, marks, started)
+    text = format_result(task, answers, _spent(started))
+    await reply_html(update.effective_message, text, reply_markup=result_keyboard(task, marks))
+
+
+async def _ask(update: Update, part: Open, task: Task, started: str) -> None:
+    text, markup = format_question(task, part.letters), question_keyboard(task, part.letters, started)
+    part.waiting = await reply_html(update.effective_message, text, reply_markup=markup)
+
+
+async def _change(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task, letters: str, started: str
+) -> None:
+    number = len(letters) - 1
+    part = _open_part(context, task, started)
+    if part is not None and len(part.letters) > number:
+        letters = part.letters
+    await edit_html(
+        update, format_question(task, letters, number), change_keyboard(task, letters, number, started)
+    )
+
+
+async def _changed(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
     task: Task,
     letters: str,
-    answers: list[int],
+    letter: str,
     started: str,
 ) -> None:
-    if len(answers) < len(task.questions):
-        await edit_html(update, format_question(task, letters), question_keyboard(task, letters, started))
-        return
-    marks = score(task, answers)
-    record_results(update, context, "reading", task, marks, started)
-    await edit_html(update, format_result(task, answers, _spent(started)), result_keyboard(task, marks))
+    number = len(letters) - 1
+    part = _open_part(context, task, started)
+    known = part is not None and len(part.letters) > number
+    if known:
+        part.letters = part.letters[:number] + letter + part.letters[number + 1 :]
+    else:  # the later answers are not known here, so they are asked again
+        part = context.user_data[OPEN] = Open(f"{task.id}:{started}", letters[:-1] + letter)
+    await edit_html(
+        update,
+        format_answered(task, part.letters, number),
+        answered_keyboard(task, part.letters, number, started),
+    )
+    if not known:
+        await _ask(update, part, task, started)
+    elif part.waiting is not None and len(part.letters) < len(task.questions):
+        # Its buttons carry the answers, and in part 1 it shows which headings are taken.
+        text, markup = format_question(task, part.letters), question_keyboard(task, part.letters, started)
+        with contextlib.suppress(BadRequest):  # the same letter again, or a deleted message
+            await part.waiting.edit_text(text, parse_mode="HTML", reply_markup=markup)

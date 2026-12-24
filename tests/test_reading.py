@@ -84,7 +84,9 @@ def test_a_part_fits_into_telegram_messages():
         assert len(rh.format_article(task)) <= 4096
         for number in range(5):
             assert len(rh.format_question(task, "a" * number)) <= 4096
-            for _, data in buttons(rh.question_keyboard(task, "a" * number, "67612345")):
+            keyboards = [rh.question_keyboard(task, "a" * number, "67612345")]
+            keyboards.append(rh.change_keyboard(task, "aaaaa", number, "67612345"))
+            for _, data in [pair for keyboard in keyboards for pair in buttons(keyboard)]:
                 assert len(data.encode()) <= 64
         worst = [(question.right + 1) % 3 for question in task.questions]
         assert len(rh.format_result(task, worst, 12)) <= 4096
@@ -125,14 +127,22 @@ async def press(ctx, data):
     return update
 
 
+def shown(update):
+    """What the last message says and its buttons."""
+    message = update.effective_message.sent[-1]
+    return message["text"], buttons(message["reply_markup"])
+
+
+async def answer(ctx, update, letter):
+    """Presses a letter under the last question."""
+    return await press(ctx, next(data for name, data in shown(update)[1] if name == letter))
+
+
 async def solve(ctx, part, letters):
     """Opens a part and answers it; returns the update with the result."""
     update = await press(ctx, f"rd:p:{part}")
-    markup = update.effective_message.sent[-1]["reply_markup"]
-    for number in range(1, 6):
-        data = next(data for _, data in buttons(markup) if f":{letters[:number]}:" in data)
-        update = await press(ctx, data)
-        markup = update.callback_query.markup
+    for letter in letters:
+        update = await answer(ctx, update, letter)
     return update
 
 
@@ -144,10 +154,10 @@ async def test_a_part_from_the_menu_to_the_result(ctx):
     letters = right_letters(task)
     wrong = letters[:-1] + next(letter for letter in "abcdefghij" if letter not in letters)
     result = await solve(ctx, "1", wrong)
-    text = result.callback_query.edited_text[-1]
+    text, names = shown(result)
     assert text.startswith("📰 <b>Частина 1: 4 з 5</b>\nНа іспиті це 12 балів із 15.")
     assert text.count("✅") == 4 and "Ваша відповідь:" in text and "Ваш час: 1 хв" in text
-    assert [name for name, _ in buttons(result.callback_query.markup)] == [
+    assert [name for name, _ in names] == [
         "🔎 Текст 5",
         "🔁 Ще варіант",
         "▶️ Частина 2",
@@ -159,17 +169,69 @@ async def test_a_part_from_the_menu_to_the_result(ctx):
     assert buttons(menu.effective_message.sent[0]["reply_markup"])[0][0] == "🏷 1. Заголовки · 1/3"
 
 
-async def test_nothing_is_said_before_the_last_question(ctx):
+async def test_the_next_text_comes_as_a_new_message_and_nothing_is_said_yet(ctx):
     update = await press(ctx, "rd:q:2-1:b:67612345")
-    text = update.callback_query.edited_text[-1]
-    assert "2 з 5" in text and "✅" not in text and "❌" not in text
-    assert ("⬅️ Попереднє", "rd:q:2-1::67612345") in buttons(update.callback_query.markup)
+    line, markup = update.callback_query.edited_text[-1], update.callback_query.markup
+    assert line == f"📰 Текст 1 → <b>b) {TASKS['2-1'].questions[0].options[1]}</b>"
+    assert buttons(markup) == [("✏️ Змінити", "rd:e:2-1:b:67612345")]
+    text, names = shown(update)
+    assert "2 з 5" in text and TASKS["2-1"].questions[1].text[:40] in text
+    assert "✅" not in text and "❌" not in text
+    assert [name for name, _ in names] == ["a", "b", "c"]
 
 
 async def test_used_headings_are_marked(ctx):
-    update = await press(ctx, "rd:q:1-2:c:67612345")
-    lines = update.callback_query.edited_text[-1].split("\n")
-    assert next(line for line in lines if "вже обрано" in line).startswith("<b>c</b>")
+    text, _ = shown(await press(ctx, "rd:q:1-2:c:67612345"))
+    assert next(line for line in text.split("\n") if "вже обрано" in line).startswith("<b>c</b>")
+
+
+async def test_two_quick_taps_give_one_next_question(ctx):
+    first = await press(ctx, "rd:q:2-1:b:67612345")
+    second = await press(ctx, "rd:q:2-1:c:67612345")
+    assert len(first.effective_message.sent) == 1
+    assert second.effective_message.sent == [] and second.callback_query.edited_text == []
+
+
+async def test_an_earlier_answer_can_be_changed(ctx):
+    await press(ctx, "rd:q:1-2:c:67612345")
+    third = await press(ctx, "rd:q:1-2:cd:67612345")
+    opened = await press(ctx, "rd:e:1-2:c:67612345")
+    text = opened.callback_query.edited_text[-1]
+    assert "1 з 5" in text and TASKS["1-2"].questions[0].text[:40] in text
+    taken = [line[3] for line in text.split("\n") if "вже обрано" in line]
+    assert taken == ["d"]  # not its own heading
+    assert ("● c", "rd:s:1-2:c:c:67612345") in buttons(opened.callback_query.markup)
+    changed = await press(ctx, "rd:s:1-2:a:c:67612345")
+    assert "Текст 1 → <b>a)" in changed.callback_query.edited_text[-1]
+    assert changed.effective_message.sent == []  # the third text is still waiting, with the new answers
+    waiting = third.effective_message
+    assert "<b>a</b>" in next(line for line in waiting.edited[-1].split("\n") if "вже обрано" in line)
+    assert buttons(waiting.edited_markup)[0] == ("a", "rd:q:1-2:ada:67612345")
+    fourth = await press(ctx, "rd:q:1-2:cde:67612345")  # a button drawn before the change
+    assert shown(fourth)[1][0] == ("a", "rd:q:1-2:adea:67612345")
+
+
+async def test_after_a_restart_the_later_answers_are_asked_again(ctx, make_services):
+    fresh = make_context(make_services())
+    await press(fresh, "rd:e:2-1:ab:67612345")
+    changed = await press(fresh, "rd:s:2-1:c:ab:67612345")
+    assert "Текст 2 → <b>c)" in changed.callback_query.edited_text[-1]
+    text, names = shown(changed)
+    assert "3 з 5" in text and names[0] == ("a", "rd:q:2-1:aca:67612345")
+
+
+async def test_nothing_can_be_changed_after_the_check(ctx):
+    right = right_letters(TASKS["2-1"])
+    result = await press(ctx, f"rd:q:2-1:{right}:67612345")
+    assert result.callback_query.markup is None  # the last answer has no «Змінити»
+    for data in (f"rd:e:2-1:{right[0]}:67612345", f"rd:s:2-1:a:{right[0]}:67612345"):
+        update = await press(ctx, data)
+        assert update.callback_query.answers == [rh.CHECKED] and update.callback_query.edited_text == []
+
+
+async def test_the_back_button_of_older_messages_still_works(ctx):
+    update = await press(ctx, "rd:q:2-1::67612345")
+    assert "1 з 5" in update.callback_query.edited_text[-1]
 
 
 async def test_the_article_stays_above_its_questions(ctx):
@@ -177,8 +239,9 @@ async def test_the_article_stays_above_its_questions(ctx):
     sent = [message["text"] for message in update.effective_message.sent]
     assert "Повільні подорожі" in sent[1] and "Люди, які подорожують повільно, …" in sent[2]
     result = await solve(ctx, "3", right_letters(TASKS["3-1"]))
-    assert "5 з 5" in result.callback_query.edited_text[-1]
-    assert [name for name, _ in buttons(result.callback_query.markup)] == ["🔁 Ще варіант", "📰 Усі частини"]
+    assert "📰 Речення 5: " in result.callback_query.edited_text[-1]
+    text, names = shown(result)
+    assert "5 з 5" in text and [name for name, _ in names] == ["🔁 Ще варіант", "📰 Усі частини"]
 
 
 async def test_a_result_is_counted_once(ctx):
@@ -194,11 +257,24 @@ async def test_a_result_is_counted_once(ctx):
 async def test_a_restart_in_the_middle_loses_nothing(ctx, make_services):
     fresh = make_context(make_services())  # nothing in memory
     update = await press(fresh, f"rd:q:2-1:{right_letters(TASKS['2-1'])}:zzz")
-    text = update.callback_query.edited_text[-1]
+    text, _ = shown(update)
     assert "5 з 5" in text and "Ваш час" not in text  # the time is unknown, the rest is there
 
 
-@pytest.mark.parametrize("data", ["rd:q:9-9:a:1", "rd:q:2-1:z:1", "rd:v:2-1:9", "rd:p:7", "rd:x"])
+@pytest.mark.parametrize(
+    "data",
+    [
+        "rd:q:9-9:a:1",
+        "rd:q:2-1:z:1",
+        "rd:e:2-1::1",
+        "rd:s:2-1:z:a:1",
+        "rd:s:2-1::a:1",
+        "rd:s:2-1:ab:a:1",
+        "rd:v:2-1:9",
+        "rd:p:7",
+        "rd:x",
+    ],
+)
 async def test_a_broken_button_opens_the_menu(ctx, data):
     update = await press(ctx, data)
     assert update.callback_query.edited_text[-1] == rh.MENU
