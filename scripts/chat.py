@@ -94,7 +94,10 @@ def visible(text: str, parse_mode: str | None) -> str:
     tags.close()
     if tags.open:
         raise Refused(f"can't parse entities: <{tags.open[-1]}> is not closed")
-    return unescape(re.sub(r"<[^>]+>", "", text))
+    plain = re.sub(r"<[^>]+>", "", text)
+    if "<" in plain:  # HTMLParser takes a tag cut at the end for a text
+        raise Refused("can't parse entities: a tag is not finished")
+    return unescape(plain)
 
 
 def length(text: str) -> int:
@@ -108,6 +111,7 @@ class Phone(BaseRequest):
     def __init__(self, chat: dict, member: bool):
         self.chat, self.member = chat, member
         self.messages: dict[int, dict] = {}
+        self.sent: dict[int, str] = {}  # the texts with their tags
         self.last_id = 0
         self.problems: list[str] = []
 
@@ -158,25 +162,43 @@ class Phone(BaseRequest):
         kind = name.removeprefix("send").lower()
         if kind == "message":
             message["text"] = self._text(params, 4096)
-        elif kind == "voice":
+            note = ""
+        elif kind == "poll":
+            note = self._poll(params)
+        else:
+            note = f"[{kind}] {self._text(params, 1024, 'caption')}"
+        if kind == "voice":
             message["voice"] = {"file_id": "f", "file_unique_id": "f", "duration": 1}
-        self._keep(
-            message, params, f"[{kind}] {self._text(params, 1024, 'caption')}" if kind != "message" else ""
-        )
+        self._keep(message, params, note)
         return message
+
+    def _poll(self, params: dict) -> str:
+        options = [option if isinstance(option, str) else option["text"] for option in params["options"]]
+        self._limit(params["question"], 300)
+        self._limit(params.get("explanation") or "", 200)
+        for option in options:
+            self._limit(option, 100)
+        # The library sends the old parameter under its new name, as a list.
+        right = params.get("correct_option_ids") or [params.get("correct_option_id")]
+        marks = ["✅" if number in right else "▫️" for number in range(len(options))]
+        lines = [f"{mark} {option}" for mark, option in zip(marks, options, strict=True)]
+        return "\n     ".join([f"[poll] {params['question']}", *lines])
 
     def _edit(self, name: str, params: dict) -> dict:
         message = self.messages.get(int(params["message_id"]))
         if message is None:
             raise Refused("message to edit not found")
-        text = self._text(params, 4096) if name == "editMessageText" else message.get("text", "")
-        markup = params.get("reply_markup")
-        if (text, _inline(markup)) == (message.get("text", ""), _inline(message.get("reply_markup"))):
+        before = self.sent[message["message_id"]]
+        changed = {key: value for key, value in message.items() if key != "reply_markup"}
+        if name == "editMessageText":
+            changed["text"] = self._text(params, 4096)
+        else:
+            params = {**params, "text": before}
+        old, new = _inline(message.get("reply_markup")), _inline(params.get("reply_markup"))
+        if (params["text"], new) == (before, old):
             raise Refused("message is not modified")
-        message["text"] = text
-        message.pop("reply_markup", None)
-        self._keep(message, params, "", edited=True)
-        return message
+        self._keep(changed, params, "", edited=True)
+        return changed
 
     def _text(self, params: dict, limit: int, field: str = "text") -> str:
         text = visible(params.get(field) or "", params.get("parse_mode"))
@@ -199,6 +221,7 @@ class Phone(BaseRequest):
         if "inline_keyboard" in markup:
             message["reply_markup"] = markup
         self.messages[message["message_id"]] = message
+        self.sent[message["message_id"]] = params.get("text") or ""
         print(f"  {'✏️' if edited else '🤖'} [{message['message_id']}] {note or message.get('text', '')}")
         for row in markup.get("inline_keyboard") or markup.get("keyboard") or []:
             print("     " + " ".join(f"[{b if isinstance(b, str) else b['text']}]" for b in row))

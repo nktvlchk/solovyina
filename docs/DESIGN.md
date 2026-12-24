@@ -5,7 +5,7 @@ How the bot looks and speaks. The screen is a phone, the interface is messages a
 ## Words
 
 - Everything the user reads is in Ukrainian; the exception is a translation into Russian. Address: «ви».
-- Everyday words, short sentences, no exclamations and no reproach. An error message says what to do next.
+- Everyday words, short sentences, a calm and friendly tone: no hype and no reproach. An error message says what to do next.
 - One name for one thing. The names of sections are those on the keyboard: «Слова», «Граматика», «Іспит B2», «Перевір
   мене», «Поясни слово», «Запам'ятати». If one changes, `/help`, `/start`, prompts and both READMEs change too.
 - Numbers agree with nouns: use `plural()` from `formatting.py` (1 слово, 2 слова, 5 слів).

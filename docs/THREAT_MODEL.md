@@ -8,7 +8,7 @@ The aim is to be strict where it matters and not to add ceremony elsewhere: this
 | What | Why it matters | How |
 |---|---|---|
 | Texts, photos and voice of users | People send private letters to be checked | Not stored, except the fragments listed in `/privacy`; never in logs or statistics |
-| Saved words, mistakes, progress, 🐞 reports | Personal, linked to a Telegram ID | Every query is by `user_id`; `/delete_my_data`, also in the backups; retention |
+| Saved words, mistakes, progress, 🐞 reports | Personal, linked to a Telegram ID | A user's command reads only the rows of that `user_id`; only admin commands see the 🐞 reports of others, and `/stats` shows totals; `/delete_my_data`, also in the backups; retention |
 | The class deck | Lesson materials are not ours to publish | A private gist; shown to admins, teachers and members of the class chat (`is_classmate`) |
 | Tokens and keys | Control of the bot, money | Only in Railway variables; masked in logs; `check_secrets.py`, gitleaks |
 | The budget for models and speech | One person could spend it all | Limits per day and per user, per minute, on the length of a text |
