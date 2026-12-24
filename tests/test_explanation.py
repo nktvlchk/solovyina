@@ -9,7 +9,6 @@ def _response(**overrides):
     data = {
         "word": "ласий",
         "part_of_speech": "прикметник",
-        "stress": "ла́сий",
         "definitions": ["Який дуже любить щось і прагне його отримати."],
         "example": "Він ласий до похвали.",
         "synonyms": ["охочий"],

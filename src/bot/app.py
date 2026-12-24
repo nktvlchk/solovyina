@@ -161,7 +161,7 @@ def build_services(
     logger.info(
         "dictionary: %d headwords; model features: %s; google translate: %s; speech: %s",
         len(dictionary),
-        "on" if llm is not None else "off (no ANTHROPIC_API_KEY)",
+        getattr(llm, "model", "on") if llm is not None else "off (no ANTHROPIC_API_KEY)",
         "on" if google is not None else "off (no GOOGLE_TRANSLATE_API_KEY)",
         "on" if recognizer is not None else "off (no ELEVENLABS_API_KEY)",
     )

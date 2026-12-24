@@ -1,4 +1,4 @@
-"""Examples with a known answer, to compare models and instructions (/compare).
+"""Examples with a known answer, for compare_models.py.
 
 All sentences are our own. Each wrong one has exactly one mistake that is a
 mistake by the norm, not a matter of taste; the right ones are correct as they
@@ -213,20 +213,4 @@ RIGHT_2 = (
     "Щосереди ми граємо в шахи.",
     "Він захворів на ангіну й лишився вдома.",
     "Я мрію про подорож до Карпат.",
-)
-
-# For «Поясни слово»: (word, the same with its stress)
-STRESSED = (
-    ("фартух", "фарту́х"),
-    ("одинадцять", "одина́дцять"),
-    ("подруга", "по́друга"),
-    ("спина", "спи́на"),
-    ("рукопис", "руко́пис"),
-    ("ненавидіти", "нена́видіти"),
-    ("ознака", "озна́ка"),
-    ("котрий", "котри́й"),
-    ("приятель", "при́ятель"),
-    ("листопад", "листопа́д"),
-    ("кропива", "кропива́"),
-    ("дочка", "дочка́"),
 )

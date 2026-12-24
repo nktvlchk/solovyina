@@ -154,8 +154,10 @@ async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
     if result.part_of_speech:
         heading += f" · <i>{esc_line(result.part_of_speech)}</i>"
     lines = [heading]
-    if result.stress:
-        lines.append(f"Наголос: <b>{esc_line(result.stress)}</b>")
+    # From the dictionary: the model put it wrong in 8 words of 12 (docs/models.md).
+    stressed = svc.stress.word(result.word)
+    if stressed:
+        lines.append(f"Наголос: <b>{esc_line(stressed)}</b>")
     lines.append("")
     lines.extend(f"{index}. {esc(definition)}" for index, definition in enumerate(result.definitions, 1))
     lines += ["", f"💬 <i>{esc_line(result.example)}</i>"]

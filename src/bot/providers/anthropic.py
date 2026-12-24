@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 CHECK_PROMPT_VERSION = "check-v5"
 TRANSLATE_PROMPT_VERSION = "translate-v4"
-EXPLAIN_PROMPT_VERSION = "explain-v1"
+EXPLAIN_PROMPT_VERSION = "explain-v2"
 IMAGE_PROMPT_VERSION = "image-v1"
 
 # Shared by every prompt that corrects the user's Ukrainian. The bot once called
@@ -89,7 +89,6 @@ Return ONLY a JSON object, no markdown:
 {
   "word": "<standard Ukrainian word or expression>",
   "part_of_speech": "<part of speech in Ukrainian>",
-  "stress": "<word with a combining acute accent on the stressed vowel, or empty string>",
   "definitions": ["<1-3 short definitions in Ukrainian>"],
   "example": "<one short Ukrainian sentence>",
   "synonyms": ["<0-5 Ukrainian synonyms>"]

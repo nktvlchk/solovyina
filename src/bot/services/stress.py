@@ -92,6 +92,14 @@ class Stress:
                 return _place(word, after)
         return None
 
+    def word(self, text: str) -> str:
+        """A word or a short expression with its marks, or nothing if any of them is not certain."""
+        marked = self.mark(text)
+        longer = [
+            part for part in re.findall(r"[^\W\d_]+(?:['’ʼ][^\W\d_]+)*", text) if vowels(part.lower()) > 1
+        ]
+        return marked if longer and marked.count(ACUTE) == len(longer) else ""
+
     def mark(self, text: str) -> str:
         if self._trie is None:
             return text
