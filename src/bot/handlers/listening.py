@@ -5,11 +5,11 @@ Open to everyone: the list holds nothing from the class deck.
 
 from __future__ import annotations
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc_line
-from bot.handlers.util import track
+from bot.handlers.util import button, track
 from bot.services.listening import SHOWS, TOPICS, Episode, Topic
 
 MENU = (
@@ -20,16 +20,12 @@ MENU = (
 HINT = "Почули незнайоме слово? Напишіть його сюди — перекладу."
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 def menu_keyboard() -> InlineKeyboardMarkup:
     buttons = [
-        _button(f"{topic.title} · {len(topic.episodes)}", f"ls:t:{topic.id}") for topic in TOPICS.values()
+        button(f"{topic.title} · {len(topic.episodes)}", f"ls:t:{topic.id}") for topic in TOPICS.values()
     ]
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "hr:m")]])
+    return InlineKeyboardMarkup([*rows, [button("⬅️ Назад", "hr:m")]])
 
 
 def format_episode(episode: Episode) -> str:
@@ -61,6 +57,6 @@ async def on_listen_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.edit_message_text(
         format_topic(topic),
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup([[_button("⬅️ Назад", "ls:m")]]),
+        reply_markup=InlineKeyboardMarkup([[button("⬅️ Назад", "ls:m")]]),
         disable_web_page_preview=True,
     )

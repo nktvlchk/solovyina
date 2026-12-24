@@ -328,16 +328,37 @@ LETTER_TIMEOUT_SECONDS = 180.0
 _LANG_NAMES = {"uk": "Ukrainian", "ru": "Russian"}
 
 
+def _with_file(kind: str, media_type: str, data: bytes, text: str) -> list[dict]:
+    source = {"type": "base64", "media_type": media_type, "data": base64.b64encode(data).decode("ascii")}
+    return [{"type": kind, "source": source}, {"type": "text", "text": text}]
+
+
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, api_key: str, model: str, timeout: float = 30.0, lesson_model: str | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout: float = 30.0,
+        lesson_model: str | None = None,
+        temperature: float | None = None,
+        top_k: int | None = None,
+    ):
         from anthropic import AsyncAnthropic  # optional dependency at runtime
 
         self.model = model
         # Lesson handouts need careful reading (small print, tables, scans): a
         # stronger model for those calls only. If it fails, the usual model is tried.
         self.lesson_model = lesson_model or model
+        # Only for the usual model, and only while it is an old one: models after
+        # Claude Opus 4.6 refuse both settings, and so does version 2 of this SDK
+        # (that is why they go through extra_body).
+        self._sampling = {
+            name: value
+            for name, value in (("temperature", temperature), ("top_k", top_k))
+            if value is not None
+        }
         self._client = AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=1)
 
     async def _ask(
@@ -352,14 +373,15 @@ class AnthropicProvider:
         options: dict = {"timeout": timeout} if timeout else {}
         if effort:
             options["output_config"] = {"effort": effort}
+        request = {
+            "model": model or self.model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            **options,
+        }
         try:
-            message = await self._client.messages.create(
-                model=model or self.model,
-                max_tokens=max_tokens,
-                system=system,
-                messages=[{"role": "user", "content": user}],
-                **options,
-            )
+            message = await self._create(request)
         except Exception as exc:  # SDK raises many types; never log the payload
             logger.warning("anthropic request failed: %s", type(exc).__name__)
             raise ProviderError(self.name, type(exc).__name__) from None
@@ -372,19 +394,38 @@ class AnthropicProvider:
             raise ProviderError(self.name, "empty response")
         return text
 
+    async def _create(self, request: dict):
+        """With LLM_TEMPERATURE and LLM_TOP_K if they are set and the model takes them."""
+        if not self._sampling or request["model"] != self.model:
+            return await self._client.messages.create(**request)
+        try:
+            return await self._client.messages.create(**request, extra_body=dict(self._sampling))
+        except Exception as exc:
+            if getattr(exc, "status_code", None) != 400:
+                raise
+        message = await self._client.messages.create(**request)
+        # The same request went through without them, so they were the reason.
+        logger.warning("%s refuses LLM_TEMPERATURE / LLM_TOP_K, they are ignored from now on", self.model)
+        self._sampling = {}
+        return message
+
+    async def _strong_first(self, system: str, user: str | list, strong: dict, usual: dict) -> str:
+        """The stronger model, and the usual one if it does not answer."""
+        if self.lesson_model != self.model:
+            try:
+                return await self._ask(system, user, model=self.lesson_model, **strong)
+            except ProviderError:
+                logger.warning("the stronger model failed, trying the main model")
+        return await self._ask(system, user, **usual)
+
     async def _ask_careful(self, system: str, user: str, max_tokens: int) -> str:
         """The stronger model for a short text, the usual one if it does not answer.
 
         Newer models think before they answer, and thinking counts towards
         max_tokens: a small limit left no room for the answer itself."""
-        if self.lesson_model != self.model:
-            try:
-                return await self._ask(
-                    system, user, max_tokens=CAREFUL_MAX_TOKENS, model=self.lesson_model, effort="low"
-                )
-            except ProviderError:
-                logger.warning("careful model failed, trying the main model")
-        return await self._ask(system, user, max_tokens=max_tokens)
+        return await self._strong_first(
+            system, user, {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low"}, {"max_tokens": max_tokens}
+        )
 
     async def translate(self, text: str, source: str, target: str, careful: bool = False) -> str:
         prompt = (
@@ -430,33 +471,11 @@ class AnthropicProvider:
         text = "Read the image and explain the Ukrainian words on it."
         if caption:
             text += f"\n<caption>\n{caption}\n</caption>"
-        content = [
-            {
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": media_type,
-                    "data": base64.b64encode(image).decode("ascii"),
-                },
-            },
-            {"type": "text", "text": text},
-        ]
-        return await self._ask(IMAGE_SYSTEM, content, max_tokens=1400)
+        return await self._ask(IMAGE_SYSTEM, _with_file("image", media_type, image, text), max_tokens=1400)
 
     async def _ask_lesson(self, user: str | list, system: str = LESSON_SYSTEM) -> str:
-        try:
-            return await self._ask(
-                system,
-                user,
-                max_tokens=LESSON_MAX_TOKENS,
-                timeout=LESSON_TIMEOUT_SECONDS,
-                model=self.lesson_model,
-            )
-        except ProviderError:
-            if self.lesson_model == self.model:
-                raise
-            logger.warning("lesson model failed, trying the main model")
-            return await self._ask(system, user, max_tokens=LESSON_MAX_TOKENS, timeout=LESSON_TIMEOUT_SECONDS)
+        limits = {"max_tokens": LESSON_MAX_TOKENS, "timeout": LESSON_TIMEOUT_SECONDS}
+        return await self._strong_first(system, user, limits, limits)
 
     async def rewrite_notes(self, pairs: list[tuple[str, str]]) -> str:
         """New quiz hints for (word, note) pairs whose note gives the word away. Raw JSON."""
@@ -474,18 +493,7 @@ class AnthropicProvider:
         if caption:
             note += f"\n<caption>\n{caption}\n</caption>"
         note += _topics_note(topics)
-        content = [
-            {
-                "type": kind,
-                "source": {
-                    "type": "base64",
-                    "media_type": media_type,
-                    "data": base64.b64encode(data).decode("ascii"),
-                },
-            },
-            {"type": "text", "text": note},
-        ]
-        return await self._ask_lesson(content)
+        return await self._ask_lesson(_with_file(kind, media_type, data, note))
 
     async def check(self, text: str) -> str:
         return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200)

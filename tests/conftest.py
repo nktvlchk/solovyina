@@ -54,6 +54,7 @@ class FakeMyMemory:
 
 class FakeLLM:
     model = "fake-model"
+    lesson_model = "fake-strong"
 
     def __init__(self, translate="", check="", fail=False, auto="", explain="", image="", lesson=""):
         self._translate, self._check, self.fail = translate, check, fail

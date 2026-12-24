@@ -25,22 +25,13 @@ from telegram.ext import ContextTypes
 
 from bot import __version__
 from bot.formatting import esc
+from bot.handlers.admin import EVENT_LABELS
 from bot.handlers.util import is_private, reply_html, services, track, user_id
 
 REPORT_LABEL = "🐞 Помилка"
 PENDING_KEY = "bug_pending"
 PENDING_TTL_SECONDS = 15 * 60
 LIST_LIMIT = 10
-
-FEATURE_LABELS = {
-    "translate": "переклад",
-    "say": "Як сказати?",
-    "explain": "Поясни слово",
-    "photo": "фото",
-    "check": "перевірка /check",
-    "letter": "письмо B2",
-    "speaking": "говоріння B2",
-}
 
 PROMPT = (
     "🐞 Записав, дякую! Що саме не так?\n\n"
@@ -238,7 +229,7 @@ def format_reports(reports, counts: dict[str, int], status: str) -> str:
     if not reports:
         lines += ["", "Поки порожньо." if status == "done" else "Відкритих звітів немає 🎉"]
     for r in reports:
-        feature = FEATURE_LABELS.get(r.feature, r.feature)
+        feature = EVENT_LABELS.get(r.feature, r.feature)
         meta = " · ".join(x for x in (_when(r.created_at), feature, r.source, f"v{r.bot_version}") if x)
         lines += ["", f"<b>#{r.id}</b> · {esc(meta)}"]
         if r.user_text:

@@ -11,6 +11,7 @@ from bot.handlers import translation as th
 from bot.language import Direction
 from bot.models.translation import Source, WiktionaryEntry
 from bot.providers.anthropic import AnthropicProvider
+from bot.providers.base import ProviderError
 from bot.providers.wiktionary import parse_ukrainian_section
 from tests.conftest import FakeLLM, FakeWiktionary, make_context, make_update
 
@@ -184,3 +185,42 @@ async def test_an_unreadable_answer_goes_to_the_main_model(make_services):
     result, direction = await svc.translation.translate_auto("жагучими пахощами")
     assert (result.text, direction) == ("жгучими ароматами", Direction.UK_RU)
     assert llm.asked == ["auto-careful", "auto"]
+
+
+class Refused(Exception):
+    status_code = 400
+
+
+def _sampled(refuse=False, broken=False):
+    provider = AnthropicProvider("k", "small", lesson_model="strong", temperature=0.2, top_k=40)
+    asked = []
+
+    async def create(**kwargs):
+        asked.append(kwargs)
+        if broken or (refuse and "extra_body" in kwargs):
+            raise Refused
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")])
+
+    provider._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    return provider, asked
+
+
+async def test_temperature_and_top_k_go_to_the_usual_model_only():
+    provider, asked = _sampled()
+    await provider.check("текст")
+    await provider.review_letter("лист")  # the strong model refuses such settings
+    assert asked[0]["extra_body"] == {"temperature": 0.2, "top_k": 40}
+    assert asked[1]["model"] == "strong" and "extra_body" not in asked[1]
+    usual, sent = _provider({"small": "ok"})  # nothing is set: nothing is sent
+    await usual.check("текст")
+    assert "extra_body" not in sent[0]
+
+
+async def test_a_model_that_refuses_them_still_answers():
+    provider, asked = _sampled(refuse=True)
+    assert await provider.check("текст") == "ok" and await provider.check("ще") == "ok"
+    assert ["extra_body" in call for call in asked] == [True, False, False]  # asked once, then left alone
+    provider, asked = _sampled(broken=True)  # another reason for the refusal: the settings stay
+    with pytest.raises(ProviderError):
+        await provider.check("текст")
+    assert provider._sampling

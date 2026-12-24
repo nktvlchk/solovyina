@@ -28,6 +28,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
+from bot.formatting import plural
 from bot.handlers.admin import is_admin
 from bot.handlers.util import has_real_user, reply_html, services, track, user_id
 from bot.services import grammar
@@ -75,11 +76,7 @@ _ASK_ALBUM = "📚 Це домашка ({count} фото)? Додати в ко�
 
 
 def _cards_word(count: int) -> str:
-    if count % 10 == 1 and count % 100 != 11:
-        return "картку"
-    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
-        return "картки"
-    return "карток"
+    return plural(count, "картку", "картки", "карток")
 
 
 def _when(first, last) -> str:
@@ -97,24 +94,16 @@ def _ready(count: int, ids: tuple[str, ...], first, last) -> str:
     )
 
 
-def _plural(count: int, one: str, few: str, many: str) -> str:
-    if count % 10 == 1 and count % 100 != 11:
-        return one
-    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
-        return few
-    return many
-
-
 def _section_line(note) -> str:
     """📘 One grammar section of the batch: how much rule and how many exercises."""
     pieces = []
     if note.parts:
-        pieces.append(f"правило з {note.parts} {_plural(note.parts, 'частини', 'частин', 'частин')}")
+        pieces.append(f"правило з {note.parts} {plural(note.parts, 'частини', 'частин', 'частин')}")
     exercises = note.exercises
-    pieces.append(f"{exercises} {_plural(exercises, 'вправа', 'вправи', 'вправ')}")
+    pieces.append(f"{exercises} {plural(exercises, 'вправа', 'вправи', 'вправ')}")
     line = f"📘 {note.id} «{note.title}»: {', '.join(pieces)}."
     if note.dropped:
-        dropped = _plural(note.dropped, "вправу", "вправи", "вправ")
+        dropped = plural(note.dropped, "вправу", "вправи", "вправ")
         line += f" Пропустив {note.dropped} {dropped} з неповними чи суперечливими даними."
     return line
 
@@ -443,7 +432,7 @@ def _words_added(added: dict[str, int], known: int) -> str:
     total = sum(added.values())
     if not total:
         return "Усі ці слова вже є в деці. Нічого не змінював."
-    lines = [f"🗂 Додав {total} {_plural(total, 'слово', 'слова', 'слів')}."]
+    lines = [f"🗂 Додав {total} {plural(total, 'слово', 'слова', 'слів')}."]
     lines += [f"📚 #{topic}: +{count}" for topic, count in added.items()]
     if known:
         lines.append(f"Ще {known} уже були в деці, їх не чіпав.")

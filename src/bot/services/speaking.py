@@ -27,6 +27,7 @@ from bot.models.correction import (
     parse_check_response,
 )
 from bot.providers.base import ProviderError
+from bot.services.exam_tasks import pick_random
 from bot.services.letters import MAX_ADVICE, MAX_CORRECTIONS, Mark, count_words, parse_mark, worst
 from bot.services.limits import SpeechBudget
 from bot.storage.repositories import MetricsRepository
@@ -193,8 +194,7 @@ def tasks_of(part_id: str) -> list[Task]:
 
 def next_task(part_id: str, rng, seen: str = "") -> Task:
     """A random task of the part, not the one on the screen now."""
-    pool = tasks_of(part_id)
-    return rng.choice([task for task in pool if task.id != seen] or pool)
+    return pick_random(tasks_of(part_id), rng, seen)
 
 
 # --------------------------------------------------------------- recognition

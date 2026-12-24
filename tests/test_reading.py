@@ -6,10 +6,10 @@ import pytest
 
 from bot.handlers import exam
 from bot.handlers import reading as rh
+from bot.services.exam_tasks import is_done
 from bot.services.reading import (
     PARTS,
     TASKS,
-    is_done,
     next_task,
     read_answers,
     tasks_of,

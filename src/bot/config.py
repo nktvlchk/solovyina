@@ -41,6 +41,19 @@ def _int(name: str, raw: str | None, default: int, minimum: int = 0) -> int:
     return value
 
 
+def _temperature(raw: str | None) -> float | None:
+    """Empty: not sent, the model uses its own default (1.0)."""
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        value = float(raw.strip().replace(",", "."))
+    except ValueError:
+        raise ConfigError("LLM_TEMPERATURE must be a number from 0 to 1") from None
+    if not 0 <= value <= 1:
+        raise ConfigError("LLM_TEMPERATURE must be a number from 0 to 1")
+    return value
+
+
 def _admin_ids(raw: str | None) -> frozenset[int]:
     if not raw:
         return frozenset()
@@ -134,6 +147,9 @@ class Settings:
     llm_model: str = "claude-haiku-4-5-20251001"
     # Handouts (photos, PDFs) are read by a stronger model; everything else stays on llm_model.
     llm_lesson_model: str = "claude-sonnet-5-5"
+    # For llm_model only; None: not sent. See AnthropicProvider._create.
+    llm_temperature: float | None = None
+    llm_top_k: int | None = None
     llm_daily_limit: int = 500
     llm_user_daily_limit: int = 60
     max_input_length: int = 1000
@@ -197,6 +213,8 @@ class Settings:
             log_level=log_level,
             llm_model=(env.get("LLM_MODEL") or "claude-haiku-4-5-20251001").strip(),
             llm_lesson_model=(env.get("LLM_LESSON_MODEL") or "claude-sonnet-5-5").strip(),
+            llm_temperature=_temperature(env.get("LLM_TEMPERATURE")),
+            llm_top_k=_int("LLM_TOP_K", env.get("LLM_TOP_K"), 0) or None,
             llm_daily_limit=_int("LLM_DAILY_LIMIT", env.get("LLM_DAILY_LIMIT"), 500),
             llm_user_daily_limit=_int("LLM_USER_DAILY_LIMIT", env.get("LLM_USER_DAILY_LIMIT"), 60, 1),
             max_input_length=_int("MAX_INPUT_LENGTH", env.get("MAX_INPUT_LENGTH"), 1000, 10),

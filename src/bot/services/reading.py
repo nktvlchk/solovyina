@@ -15,9 +15,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from bot.services.exam_tasks import pick_next
 from bot.services.reading_texts import ARTICLES, CHOICES, HEADINGS
 
-POINTS = 3
 MINUTES = 40
 LETTERS = "abcdefghij"
 _ALPHABET = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
@@ -127,18 +127,5 @@ def score(task: Task, answers: list[int]) -> list[bool]:
     return [answer == question.right for answer, question in zip(answers, task.questions, strict=True)]
 
 
-def is_done(task: Task, stats: dict) -> bool:
-    return all(task.key(number) in stats for number in range(task.size))
-
-
 def next_task(part_id: str, stats: dict, seen: str = "") -> Task:
-    return pick(tasks_of(part_id), stats, seen)
-
-
-def pick(pool: list, stats: dict, seen: str = ""):
-    """The first task not done yet, or the one after `seen` when all are."""
-    fresh = [task for task in pool if task.id != seen and not is_done(task, stats)]
-    if fresh:
-        return fresh[0]
-    ids = [task.id for task in pool]
-    return pool[(ids.index(seen) + 1) % len(pool)] if seen in ids else pool[0]
+    return pick_next(tasks_of(part_id), stats, seen)

@@ -17,13 +17,13 @@ import logging
 import random
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from bot.formatting import esc, esc_line
-from bot.handlers.correction import TYPE_LABELS, UNAVAILABLE_MESSAGES
-from bot.handlers.util import has_real_user, reply_html, services, track, user_id
+from bot.formatting import esc, esc_line, plural
+from bot.handlers.correction import GRADE_SCALE, UNAVAILABLE_MESSAGES, format_fix_list
+from bot.handlers.util import button, has_real_user, reply_html, services, track, user_id
 from bot.models.correction import Severity
 from bot.services.correction import CheckUnavailable
 from bot.services.speaking import (
@@ -64,7 +64,7 @@ MENU = (
     f"{WHERE}"
 )
 LEGEND = (
-    "A — майже в усьому добре, B — здебільшого так, C — здебільшого ні, D — зовсім ні. "
+    f"{GRADE_SCALE} "
     "Оцінює мовна модель за розшифровкою. "
     "Вона може помилятися, а програма розпізнавання інколи сама виправляє мовця. "
     "На іспиті оцінюють люди."
@@ -87,12 +87,8 @@ FAILED = {
 }
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 def _minutes(count: int) -> str:
-    return f"{count} хвилини" if count in (2, 3, 4) else f"{count} хвилин"
+    return f"{count} {plural(count, 'хвилина', 'хвилини', 'хвилин')}"
 
 
 def available(svc) -> bool:
@@ -102,10 +98,10 @@ def available(svc) -> bool:
 def menu_keyboard() -> InlineKeyboardMarkup:
     icons = {"1": "💼", "2": "📣", "3": "🧭"}
     rows = [
-        [_button(f"{icons[part.id]} {part.title} · {_minutes(part.minutes)}", f"sp:p:{part.id}")]
+        [button(f"{icons[part.id]} {part.title} · {_minutes(part.minutes)}", f"sp:p:{part.id}")]
         for part in PARTS.values()
     ]
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
+    return InlineKeyboardMarkup([*rows, [button("⬅️ Назад", "ex:m")]])
 
 
 def format_task(task: Task) -> str:
@@ -136,9 +132,9 @@ def task_keyboard(task: Task) -> InlineKeyboardMarkup:
     part = task.part
     rows = []
     if part.preparation:
-        rows.append([_button(f"⏱ Почати підготовку · {_minutes(part.preparation)}", f"sp:t:{task.id}")])
-    rows.append([_button("🔁 Інша тема", f"sp:p:{part.id}:{task.id}")])
-    rows.append([_button("⬅️ Назад", "sp:m")])
+        rows.append([button(f"⏱ Почати підготовку · {_minutes(part.preparation)}", f"sp:t:{task.id}")])
+    rows.append([button("🔁 Інша тема", f"sp:p:{part.id}:{task.id}")])
+    rows.append([button("⬅️ Назад", "sp:m")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -267,7 +263,7 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     task = waiting_task(svc, user_id(update))
     if task is None:
         await message.reply_text(
-            NO_TASK, reply_markup=InlineKeyboardMarkup([[_button("🎙 Обрати тему", "sp:n")]])
+            NO_TASK, reply_markup=InlineKeyboardMarkup([[button("🎙 Обрати тему", "sp:n")]])
         )
         return
     if _forwarded_from_someone(message, user_id(update)):
@@ -341,7 +337,7 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE, job: dict) ->
         markup = None
         if retry:
             key = svc.text_cache.put(json.dumps(job, ensure_ascii=False))
-            markup = InlineKeyboardMarkup([[_button("🔁 Спробувати ще раз", f"sp:r:{key}")]])
+            markup = InlineKeyboardMarkup([[button("🔁 Спробувати ще раз", f"sp:r:{key}")]])
         await status.edit_text(text, reply_markup=markup)
 
     if "text" in job:
@@ -402,8 +398,8 @@ def _review_keyboard(update: Update, svc, task: Task, speech: Speech, review: Sp
     errors = [fix.id for fix in review.check.corrections if fix.severity is Severity.ERROR]
     if errors:
         key = svc.text_cache.put(json.dumps(errors))
-        rows.append([_button(f"🗂 Додати в «Мої помилки» · {len(errors)}", f"lt:s:{key}")])
-    rows.append([_button("🔁 Ще раз", f"sp:a:{task.id}"), _button("🎙 Нова тема", "sp:n")])
+        rows.append([button(f"🗂 Додати в «Мої помилки» · {len(errors)}", f"lt:s:{key}")])
+    rows.append([button("🔁 Ще раз", f"sp:a:{task.id}"), button("🎙 Нова тема", "sp:n")])
     report = report_button(svc, update, "speaking", speech.text, "llm")
     if report is not None:
         rows.append([report])
@@ -473,12 +469,5 @@ def format_fixes(review: SpeechReview, stress: Stress) -> list[str]:
         found = "✅ <b>Помилок не знайдено.</b>"
         return [*_to_read_aloud("Ваш текст", text, stress), found] if stress.enabled else [found]
     lines = ["<b>Головні виправлення</b>"]
-    for index, fix in enumerate(fixes, 1):
-        kind = TYPE_LABELS.get(fix.type.value, fix.type.value)
-        if fix.severity is Severity.SUGGESTION:
-            kind = f"порада, {kind}"
-        lines += [
-            f"{index}. <s>{esc_line(fix.original)}</s> → <b>{esc_line(fix.replacement)}</b> · <i>{kind}</i>",
-            esc_line(fix.explanation),
-        ]
+    lines += format_fix_list(fixes)
     return [*_to_read_aloud("Як це звучало б без помилок", text, stress), "\n".join(lines)]

@@ -9,21 +9,20 @@ from __future__ import annotations
 
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line, points
-from bot.handlers.exam_task import edit_html, record_results, started_now
-from bot.handlers.util import reply_html, services, track, user_id
+from bot.handlers.exam_task import edit_html, record_results, show_menu, started_now
+from bot.handlers.util import button, reply_html, services, track, user_id
+from bot.services.exam_tasks import POINTS, is_done
 from bot.services.reading import (
     LETTERS,
     MINUTES,
     PARTS,
-    POINTS,
     TASKS,
     Question,
     Task,
-    is_done,
     next_task,
     read_answers,
     score,
@@ -40,18 +39,14 @@ MENU = (
 ICONS = {"1": "🏷", "2": "☝️", "3": "📄"}
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 def menu_keyboard(stats: dict) -> InlineKeyboardMarkup:
     rows = []
     for part in PARTS.values():
         tasks = tasks_of(part.id)
         done = sum(is_done(task, stats) for task in tasks)
         name = f"{ICONS[part.id]} {part.id}. {part.title} · {done}/{len(tasks)}"
-        rows.append([_button(name, f"rd:p:{part.id}")])
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
+        rows.append([button(name, f"rd:p:{part.id}")])
+    return InlineKeyboardMarkup([*rows, [button("⬅️ Назад", "ex:m")]])
 
 
 def _spent(started: str) -> int | None:
@@ -86,14 +81,14 @@ def format_question(task: Task, letters: str) -> str:
 def question_keyboard(task: Task, letters: str, started: str) -> InlineKeyboardMarkup:
     question = task.questions[len(letters)]
     buttons = [
-        _button(letter, f"rd:q:{task.id}:{letters}{letter}:{started}")
+        button(letter, f"rd:q:{task.id}:{letters}{letter}:{started}")
         for letter in LETTERS[: len(question.options)]
     ]
     rows = [buttons[start : start + 5] for start in range(0, len(buttons), 5)]
     if letters:
-        rows.append([_button("⬅️ Попереднє", f"rd:q:{task.id}:{letters[:-1]}:{started}")])
+        rows.append([button("⬅️ Попереднє", f"rd:q:{task.id}:{letters[:-1]}:{started}")])
     else:
-        rows.append([_button("⬅️ Назад", "rd:m")])
+        rows.append([button("⬅️ Назад", "rd:m")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -122,12 +117,12 @@ def result_keyboard(task: Task, marks: list[bool]) -> InlineKeyboardMarkup:
     rows = []
     wrong = [number for number, ok in enumerate(marks, 1) if not ok]
     if wrong and not task.article:  # the article is still above
-        rows.append([_button(f"🔎 Текст {number}", f"rd:v:{task.id}:{number}") for number in wrong])
+        rows.append([button(f"🔎 Текст {number}", f"rd:v:{task.id}:{number}") for number in wrong])
     following = PARTS.get(str(int(task.part.id) + 1))
-    row = [_button("🔁 Ще варіант", f"rd:p:{task.part.id}:{task.id}")]
+    row = [button("🔁 Ще варіант", f"rd:p:{task.part.id}:{task.id}")]
     if following:
-        row.append(_button(f"▶️ Частина {following.id}", f"rd:p:{following.id}"))
-    return InlineKeyboardMarkup([*rows, row, [_button("📰 Усі частини", "rd:n")]])
+        row.append(button(f"▶️ Частина {following.id}", f"rd:p:{following.id}"))
+    return InlineKeyboardMarkup([*rows, row, [button("📰 Усі частини", "rd:n")]])
 
 
 async def cmd_read(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -136,11 +131,7 @@ async def cmd_read(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def _menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool) -> None:
-    markup = menu_keyboard(services(context).quiz_progress.stats(user_id(update)))
-    if edit:
-        await edit_html(update, MENU, markup)
-    else:
-        await reply_html(update.effective_message, MENU, reply_markup=markup)
+    await show_menu(update, context, MENU, menu_keyboard, edit=edit)
 
 
 async def on_reading_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

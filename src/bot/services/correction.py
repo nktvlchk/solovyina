@@ -64,15 +64,15 @@ class CorrectionService:
             logger.warning("check: model output rejected (%s)", exc)
             self.metrics.incr("provider_error.llm_parse")
             raise CheckUnavailable("parse") from None
-        self._store(user_id, result, text, CHECK_PROMPT_VERSION)
+        self._store(user_id, result, text, CHECK_PROMPT_VERSION, self.llm.model)
         return result
 
-    def _store(self, user_id: int, result: CheckResult, text: str, prompt_version: str) -> None:
+    def _store(self, user_id: int, result: CheckResult, text: str, prompt_version: str, model: str) -> None:
         for correction in result.corrections:
             self.corrections.add(
                 user_id,
                 correction,
-                model=self.llm.model,
+                model=model,
                 prompt_version=prompt_version,
                 raw_text=text if self.store_raw_text else None,
             )
@@ -122,6 +122,8 @@ class CorrectionService:
                 reason = "parse"
             else:
                 self.metrics.incr("source.llm", int((time.monotonic() - started) * 1000))
-                self._store(user_id, review.check, text, version)
+                # Who really answered: the quality in /stats is counted by model.
+                model = self.llm.lesson_model if careful else self.llm.model
+                self._store(user_id, review.check, text, version, model)
                 return review
         raise CheckUnavailable(reason)

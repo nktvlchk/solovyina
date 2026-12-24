@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from telegram import Message, Update
+from telegram import InlineKeyboardButton, Message, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
@@ -26,6 +26,10 @@ def has_real_user(update: Update) -> bool:
     if user is None:
         return False
     return getattr(message, "sender_chat", None) is None
+
+
+def button(text: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text, callback_data=data)
 
 
 async def reply_html(message: Message, text: str, reply_markup=None) -> Message:

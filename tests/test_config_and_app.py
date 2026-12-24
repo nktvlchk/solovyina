@@ -108,3 +108,14 @@ async def test_the_description_is_sent_only_when_it_has_changed():
     ):
         await _set_description(bot)
         assert bot.sent == sent
+
+
+def test_temperature_and_top_k_are_off_until_set():
+    usual = make_settings()
+    assert usual.llm_temperature is None and usual.llm_top_k is None
+    own = make_settings(LLM_TEMPERATURE="0,3", LLM_TOP_K="40")
+    assert (own.llm_temperature, own.llm_top_k) == (0.3, 40)
+    assert make_settings(LLM_TEMPERATURE="0", LLM_TOP_K="0").llm_temperature == 0.0
+    for wrong in ("2", "-1", "тепло", "nan"):
+        with pytest.raises(ConfigError):
+            make_settings(LLM_TEMPERATURE=wrong)
