@@ -20,6 +20,7 @@ import marisa_trie
 logger = logging.getLogger(__name__)
 
 DATA = Path(__file__).resolve().parents[3] / "data" / "stress.marisa"
+VARIANTS = DATA.with_name("stress_variants.marisa")  # for a word on its own, see below
 ACUTE = "\u0301"
 _VOWELS = "аеєиіїоуюя"
 _LETTERS = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'"
@@ -27,6 +28,9 @@ _LETTERS = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'"
 _CODES = str.maketrans(_LETTERS, "abcdefghijklmnopqrstuvwxyzABCDEFGH"[: len(_LETTERS)])
 _WORD = re.compile(rf"[а-щьюяєіїґА-ЩЬЮЯЄІЇҐ{ACUTE}]+(?:['’ʼ][а-щьюяєіїґА-ЩЬЮЯЄІЇҐ{ACUTE}]+)*")
 _APOSTROPHES = re.compile("[’ʼ]")
+
+# Parts of speech in the file of variants; "o" is any other.
+PARTS = {"ім": "n", "прикм": "a", "дієприкм": "a", "дієсл": "v"}
 
 _BEFORE_PRONOUNS = (
     "без біля в від для до за заради з замість зі із коло крім між на навколо над о об перед під після по "
@@ -58,14 +62,15 @@ def _place(word: str, after: int) -> int:
 
 
 class Stress:
-    def __init__(self, trie: marisa_trie.Trie | None):
+    def __init__(self, trie: marisa_trie.Trie | None, variants: marisa_trie.Trie | None = None):
         self._trie = trie
+        self._variants = variants
 
     @classmethod
-    def load(cls, path: Path = DATA) -> Stress:
+    def load(cls, path: Path = DATA, variants: Path = VARIANTS) -> Stress:
         """Without the file the bot works as before, only without the marks."""
         try:
-            return cls(marisa_trie.Trie().mmap(str(path)))
+            return cls(marisa_trie.Trie().mmap(str(path)), marisa_trie.Trie().mmap(str(variants)))
         except (OSError, RuntimeError) as exc:
             logger.warning("stress marks are off: %s", type(exc).__name__)
             return cls(None)
@@ -99,6 +104,23 @@ class Stress:
             part for part in re.findall(r"[^\W\d_]+(?:['’ʼ][^\W\d_]+)*", text) if vowels(part.lower()) > 1
         ]
         return marked if longer and marked.count(ACUTE) == len(longer) else ""
+
+    def variants(self, word: str, part_of_speech: str = "") -> list[str]:
+        """For a word on its own that word() is not certain of: за́мок and замо́к, but only
+        бі́лка, because білка́ is a form of another word. scripts/build_stress.py picks them."""
+        plain = _APOSTROPHES.sub("'", word.lower())
+        if self._variants is None:
+            return []
+        found: dict[str, set[int]] = {}
+        for after in range(vowels(plain)):
+            for key in self._variants.keys(f"{plain.translate(_CODES)}{after}"):
+                found.setdefault(key[-1], set()).add(_place(plain, after))
+        name = part_of_speech.lower()
+        part = next(
+            (letter for start, letter in PARTS.items() if name.startswith(start)), "o" if name else ""
+        )
+        places = sorted(found.get(part) or set().union(*found.values()))
+        return [word[:place] + ACUTE + word[place:] for place in places]
 
     def mark(self, text: str) -> str:
         if self._trie is None:

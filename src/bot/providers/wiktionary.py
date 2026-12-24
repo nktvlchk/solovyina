@@ -75,6 +75,7 @@ def parse_ukrainian_section(word: str, wikitext: str) -> WiktionaryEntry | None:
         synonyms=tuple(_list_section(section, "Синонимы")[:4]),
         examples=tuple(_examples(section)[:1]),
         url=PAGE_URL + quote(word),
+        stress=_stress(word, section),
         also_russian=bool(re.search(r"=\s*\{\{-ru-\}\}\s*=|=\s*Русский\s*=", wikitext)),
     )
 
@@ -87,6 +88,15 @@ def _part_of_speech(section: str) -> str:
     grammar = re.split(r"\n={3,4}\s*(?:Произношение|Семантические|Значение|Родственные)", grammar)[0]
     found = [(m.start(), label) for pat, label in _POS_PATTERNS if (m := re.search(pat, grammar, re.I))]
     return min(found)[1] if found else ""
+
+
+def _stress(word: str, section: str) -> str:
+    """The word as the part about grammar writes it: {{по-слогам|кош|то́|рис}}, основа=кошто́рис."""
+    grammar = re.split(r"\n={3,4}\s*(?:Семантические|Значение)", section)[0]
+    spelled = "".join(f"{re.escape(letter)}\u0301?" for letter in word)
+    joined = re.sub("[’ʼ]", "'", re.sub(r"[|.·\-]", "", grammar)).lower()
+    found = {form for form in re.findall(rf"{spelled}(?![а-яёєіїґ])", joined) if form.count("\u0301") == 1}
+    return found.pop() if len(found) == 1 else ""
 
 
 def _definitions(section: str) -> list[str]:

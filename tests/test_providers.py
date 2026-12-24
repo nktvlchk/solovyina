@@ -135,3 +135,26 @@ def test_wiktionary_example_with_a_highlighted_word():
     entry = parse_ukrainian_section("кохати", _page(text))
     assert entry.definitions == ("любить (человека)",)
     assert entry.examples == ("Я кохаю його.",)
+
+
+@pytest.mark.parametrize(
+    ("word", "grammar", "stress"),
+    [
+        (
+            "кошторис",
+            "{{сущ uk m ina 1a|основа=кошто́рис|слоги={{по-слогам|кош|то́|рис}}}}",
+            "кошто́рис",
+        ),
+        ("кошторис", "{{по-слогам|кош|то́|.|рис}}", "кошто́рис"),
+        ("об'єднання", "{{по-слогам|об’|є́д|на|ння}}", "об'є́днання"),
+        ("кошторис", "{{по-слогам|кош|то|рис}}", ""),  # no mark on the page
+        ("кошторис", "{{по-слогам|кош|то́|рис}} {{по-слогам|кош|то|ри́с}}", ""),  # two different ones
+        ("кошторис", "кошто́рису", ""),  # another form of the word
+    ],
+)
+def test_wiktionary_stress_is_taken_only_when_it_is_certain(word, grammar, stress):
+    page = (
+        "= {{-uk-}} =\n=== Морфологические и синтаксические свойства ===\n"
+        f"{grammar}\n=== Семантические свойства ===\n==== Значение ====\n# [[смета]]\n"
+    )
+    assert parse_ukrainian_section(word, page).stress == stress

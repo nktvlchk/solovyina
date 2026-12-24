@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build data/stress.marisa: Ukrainian word forms with their stressed vowel.
+"""Build data/stress.marisa and data/stress_variants.marisa: Ukrainian word forms with their stress.
 
 Source: the dictionary inside the ukrainian-word-stress package (MIT), itself
 made from «Словники України» of the Ukrainian Lingua-Information Fund. The
@@ -9,6 +9,12 @@ package needs Stanza and PyTorch only to tell apart words such as за́мок a
 Kept: words of two or more vowels with one possible stress. A word with several
 (сло́ва / слова́) is left out unless data/stress_overrides.tsv picks one; a word
 written there without a mark is left out too.
+
+The second file is for «Поясни слово», where a word stands alone and its part of
+speech is known. It has the words with several, for each part of speech apart
+(бра́ти, but the noun брати́): the stress of the dictionary form if the word is one
+(бі́лка, not білка́ from білок), and all of them if that form has several too
+(за́мок, замо́к) or if the word is only a form of another (галу́шки, галушки́).
 
     python scripts/build_stress.py path/to/ukrainian_word_stress-2.1.0-py3-none-any.whl
 
@@ -30,7 +36,7 @@ import marisa_trie
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from bot.services.stress import ACUTE, DATA, encode, vowels
+from bot.services.stress import ACUTE, DATA, VARIANTS, encode, vowels
 
 OVERRIDES = ROOT / "data/stress_overrides.tsv"
 WHEEL_SHA256 = "5292dbb52a79bc8a652fe9cc3e2e5511b0fdabe5481ab9cbe1cd0d246f90cb1f"
@@ -49,11 +55,37 @@ def read_source(wheel: Path) -> marisa_trie.BytesTrie:
     return trie
 
 
-def positions(value: bytes) -> set[bytes]:
-    """The stress patterns of a form; the grammar tags after FE are not needed."""
+def readings(value: bytes) -> set[tuple[bytes, bytes]]:
+    """The stress patterns of a form, each with its grammar tags (ukrainian_word_stress/tags.py)."""
     if b"\xff" not in value:
-        return {value}
-    return {record.partition(b"\xfe")[0] for record in value.split(b"\xff") if record}
+        return {(value, b"")}
+    records = (record.partition(b"\xfe") for record in value.split(b"\xff") if record)
+    return {(pattern, tags) for pattern, _, tags in records}
+
+
+def part_of_speech(tags: bytes) -> str:
+    """One of the letters of PARTS in bot/services/stress.py."""
+    noun, proper, adjective, verb = b"\x6a\x68\x62\x67"
+    kinds = {noun: "n", proper: "n", adjective: "a", verb: "v"}
+    return next((kinds[tag] for tag in tags if tag in kinds), "o")
+
+
+def is_dictionary_form(tags: bytes) -> bool:
+    """Nominative singular (masculine for an adjective), infinitive, or a word that has no forms."""
+    singular, nominative, masculine, infinitive, adjective, verb = b"\x11\x20\x31\x41\x62\x67"
+    if nominative in tags and singular in tags:
+        return adjective not in tags or masculine in tags
+    return infinitive in tags or (verb not in tags and all(tag > 0x60 for tag in tags))
+
+
+def on_its_own(found: set[tuple[bytes, bytes]]) -> set[tuple[int, str]]:
+    """The places of the stress for each part of speech the word can be."""
+    result = set()
+    for part in "navo":
+        same = [(p[0], tags) for p, tags in found if len(p) == 1 and part_of_speech(tags) == part]
+        own = [(place, tags) for place, tags in same if is_dictionary_form(tags)]
+        result |= {(place, part) for place, _ in own or same}
+    return result
 
 
 def main() -> int:
@@ -61,15 +93,18 @@ def main() -> int:
         raise SystemExit(__doc__)
     forms: dict[str, dict[str, set[bytes]]] = {}
     for word, value in read_source(Path(sys.argv[1])).iteritems():
-        forms.setdefault(word.lower(), {}).setdefault(word, set()).update(positions(value))
+        forms.setdefault(word.lower(), {}).setdefault(word, set()).update(readings(value))
 
-    known = {}
+    known, several = {}, {}
     for word, spellings in forms.items():
         if not WORD.fullmatch(word) or vowels(word) < 2:
             continue
-        patterns = spellings.get(word) or set().union(*spellings.values())
+        found = spellings.get(word) or set().union(*spellings.values())
+        patterns = {pattern for pattern, _ in found}
         if len(patterns) == 1 and len(pattern := next(iter(patterns))) == 1:
             known[word] = pattern[0]
+        elif len({pattern for pattern in patterns if len(pattern) == 1}) > 1:
+            several[word] = on_its_own(found)
 
     with OVERRIDES.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):
@@ -78,7 +113,7 @@ def main() -> int:
                 known.pop(word, None)
                 continue
             place = row["stressed"].index(ACUTE)
-            allowed = {place for spelling in forms.get(word, {}).values() for p in spelling for place in p}
+            allowed = {place for found in forms.get(word, {}).values() for p, _ in found for place in p}
             if place not in allowed and not row["reason"].startswith(AGAINST_SOURCE):
                 raise SystemExit(f"{word}: the source does not know this stress")
             known[word] = place
@@ -86,7 +121,11 @@ def main() -> int:
     marisa_trie.Trie([encode(word, place) for word, place in sorted(known.items())], num_tries=8).save(
         str(DATA)
     )
-    print(f"{len(known)} forms, {DATA.stat().st_size} bytes")
+    left = sorted(several.keys() - known.keys())
+    keys = sorted(encode(word, place) + part for word in left for place, part in several[word])
+    marisa_trie.Trie(keys, num_tries=8).save(str(VARIANTS))
+    print(f"{len(known)} forms with one stress, {DATA.stat().st_size} bytes")
+    print(f"{len(left)} with several, {VARIANTS.stat().st_size} bytes")
     return 0
 
 

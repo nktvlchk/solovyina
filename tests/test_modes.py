@@ -1,9 +1,12 @@
+import asyncio
 import json
 
 from bot.handlers import modes
 from bot.handlers import translation as th
 from bot.models.correction import Verdict
-from tests.conftest import FakeLLM, FakeMyMemory, make_context, make_update
+from bot.models.translation import WiktionaryEntry
+from bot.services import translation
+from tests.conftest import FakeLLM, FakeMyMemory, FakeWiktionary, make_context, make_update
 
 EXPLANATION = json.dumps(
     {
@@ -117,14 +120,42 @@ async def test_explain_short_expression(make_services):
     assert "Жадный" not in text
 
 
+async def _stress_shown(make_services, word, wiktionary):
+    entry = json.loads(EXPLANATION) | {"word": word, "stress": "подру́га"}
+    svc = make_services(llm=FakeLLM(explain=json.dumps(entry)), wiktionary=wiktionary, ANTHROPIC_API_KEY="k")
+    update = make_update(f"/explain {word}")
+    await modes.cmd_explain(update, make_context(svc))
+    text = update.effective_message.sent[-1]["text"]
+    assert "подру́га" not in text  # what the model says is not shown
+    return next((line for line in text.split("\n") if line.startswith("Наголос")), "")
+
+
 async def test_the_stress_is_from_the_dictionary_not_from_the_model(make_services):
-    for word, shown in (("подруга", "Наголос: <b>по́друга</b>"), ("зюзюкало", "")):
-        entry = json.loads(EXPLANATION) | {"word": word, "stress": "подру́га"}
-        svc = make_services(llm=FakeLLM(explain=json.dumps(entry)), ANTHROPIC_API_KEY="k")
-        update = make_update(f"/explain {word}")
-        await modes.cmd_explain(update, make_context(svc))
-        text = update.effective_message.sent[-1]["text"]
-        assert "подру́га" not in text and ("Наголос" in text) == bool(shown) and shown in text
+    wiktionary = FakeWiktionary()
+    assert await _stress_shown(make_services, "подруга", wiktionary) == "Наголос: <b>по́друга</b>"
+    both = await _stress_shown(make_services, "замок", wiktionary)
+    assert both == "Наголос: <b>за́мок</b> або <b>замо́к</b> <i>(у словнику є обидва)</i>"
+    assert await _stress_shown(make_services, "кіт", wiktionary) == ""
+    assert wiktionary.calls == []  # asked only when the dictionary has nothing
+
+
+async def test_a_word_that_is_not_in_the_dictionary_is_looked_up_in_wiktionary(make_services):
+    page = WiktionaryEntry("зюзюкало", "ім.", ("что-то",), stress="зюзю́кало", url="https://x/y")
+    shown = await _stress_shown(make_services, "зюзюкало", FakeWiktionary({"зюзюкало": page}))
+    assert shown == 'Наголос: <b>зюзю́кало</b> (<a href="https://x/y">Вікісловник</a>)'
+    unmarked = WiktionaryEntry("зюзюкало", "ім.", ("что-то",))
+    for wiktionary in (FakeWiktionary({"зюзюкало": unmarked}), FakeWiktionary(), FakeWiktionary(fail=True)):
+        assert await _stress_shown(make_services, "зюзюкало", wiktionary) == ""
+        assert wiktionary.calls == ["зюзюкало"]
+
+
+async def test_the_answer_does_not_wait_for_a_silent_wiktionary(make_services, monkeypatch):
+    class Silent(FakeWiktionary):
+        async def lookup(self, word):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(translation, "STRESS_WAIT_SECONDS", 0.01)
+    assert await _stress_shown(make_services, "зюзюкало", Silent()) == ""
 
 
 async def test_explain_never_falls_back_to_russian_translation(make_services):
