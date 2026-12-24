@@ -48,7 +48,7 @@ at `/data` and set `DATABASE_PATH=/data/bot.sqlite3`.
 (`/data/backups/bot-2026-12-23.sqlite3`), checks the copy and keeps the last 7
 days. `/delete_my_data` removes the user's rows from the copies too. The copies
 are on the same volume: they help against a broken file or a bad release, not
-against the loss of the volume.
+against the loss of the volume. For that, add a bucket (below).
 
 To go back to a copy, open the service's Console in Railway:
 
@@ -60,6 +60,35 @@ cp /data/backups/bot-2026-12-23.sqlite3 /data/restore.sqlite3
 and restart the service. At start the bot checks the file, puts it in place of
 the database and keeps the replaced one in `backups/before-restore-<date>.sqlite3`.
 A file that is not a sound copy is renamed to `restore.broken` and not used.
+
+**Copies in a bucket.** With a Railway **Bucket** in the same project the bot
+also sends each daily copy there and keeps it for 7 days. Create a bucket (Create
+→ Bucket) and add these variables to the bot's service, with the name of your
+bucket instead of `Bucket`:
+
+| Variable | Value |
+|---|---|
+| `BACKUP_BUCKET` | `${{Bucket.BUCKET}}` |
+| `BACKUP_ENDPOINT` | `${{Bucket.ENDPOINT}}` |
+| `BACKUP_REGION` | `${{Bucket.REGION}}` |
+| `BACKUP_ACCESS_KEY_ID` | `${{Bucket.ACCESS_KEY_ID}}` |
+| `BACKUP_SECRET_ACCESS_KEY` | `${{Bucket.SECRET_ACCESS_KEY}}` |
+
+The log then says `copies in a bucket: on` and, once a day, `today's copy is in
+the bucket`. Any other S3-compatible storage works if it takes the name of the
+bucket in the host (`https://<bucket>.<endpoint>`); the text of `/privacy` names
+Railway, so change it too.
+
+If the volume is lost, attach a new one and, **within a week**, before the good
+copies grow old, run in the service's Console:
+
+```
+python scripts/restore_copy.py
+python scripts/restore_copy.py bot-2026-12-23.sqlite3
+```
+
+The first command lists the copies, the second one checks a copy and puts it next
+to the database. Then restart the service.
 
 Runtime files (`*.sqlite3`, `*.db`, `stats.json`, `favorites.json`, logs) must
 never be committed; `.gitignore` and CI block them.

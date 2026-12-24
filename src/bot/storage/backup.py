@@ -1,8 +1,9 @@
 """Daily copies of the database, on the same volume as the database itself.
 
-They save the data from a broken file or a bad release, not from the loss of
-the whole volume. A copy is written under a temporary name, checked, and only
-then gets its place, so a broken copy never pushes out a good one.
+They save the data from a broken file or a bad release; `offsite.py` sends them
+to a bucket too, against the loss of the whole volume. A copy is written under
+a temporary name, checked, and only then gets its place, so a broken copy never
+pushes out a good one.
 
 To restore one, copy it to `restore.sqlite3` next to the database and restart
 the bot (see DEPLOY_GUIDE.md): `apply_pending_restore` puts it in place before
@@ -28,6 +29,20 @@ _NAME = re.compile(r"^(?:bot|before-restore)-(\d{4}-\d{2}-\d{2})\.sqlite3$")
 
 class BadCopy(Exception):
     """The file is not a usable copy of the bot's database."""
+
+
+def copy_name(day: date) -> str:
+    return f"bot-{day.isoformat()}.sqlite3"
+
+
+def is_copy(name: str) -> bool:
+    return bool(_NAME.match(name))
+
+
+def is_old(name: str, today: date) -> bool:
+    """Whether a copy with this name has served its week."""
+    match = _NAME.match(name)
+    return bool(match) and match.group(1) <= (today - timedelta(days=KEEP_DAYS)).isoformat()
 
 
 def _folder(db_path: str | Path) -> Path:
@@ -65,7 +80,7 @@ def make_copy(db: Database, today: date) -> Path | None:
     if db.path == ":memory:":
         return None
     folder = _folder(db.path)
-    target = folder / f"bot-{today.isoformat()}.sqlite3"
+    target = folder / copy_name(today)
     if target.exists():
         return None
     folder.mkdir(parents=True, exist_ok=True)
@@ -77,31 +92,39 @@ def make_copy(db: Database, today: date) -> Path | None:
         draft.replace(target)
     finally:
         draft.unlink(missing_ok=True)
-    oldest = (today - timedelta(days=KEEP_DAYS)).isoformat()
     for path in copies(db.path):
-        if _NAME.match(path.name).group(1) <= oldest:
+        if is_old(path.name, today):
             path.unlink()
     return target
 
 
-def forget_user(db_path: str | Path, delete) -> None:
-    """Delete one user's rows from every copy too. `delete` gets an open Database.
+def clean_copy(path: Path, delete) -> bool:
+    """Delete one user's rows from a copy. `delete` gets an open Database.
 
     A copy that cannot be changed is removed: the user's request comes first."""
+    copy = None
+    try:
+        copy = Database(path)
+        delete(copy)
+        copy.execute("VACUUM")  # a deleted row stays in the file until then
+        copy.execute("PRAGMA journal_mode = DELETE")  # one file again
+        return True
+    except sqlite3.Error as exc:
+        logger.warning("a database copy was removed: %s", type(exc).__name__)
+        if copy is not None:
+            copy.close()
+            copy = None
+        path.unlink(missing_ok=True)
+        return False
+    finally:
+        if copy is not None:
+            copy.close()
+
+
+def forget_user(db_path: str | Path, delete) -> None:
+    """Delete one user's rows from every copy on the volume."""
     for path in copies(db_path):
-        copy = None
-        try:
-            copy = Database(path)
-            delete(copy)
-        except sqlite3.Error as exc:
-            logger.warning("a database copy was removed: %s", type(exc).__name__)
-            if copy is not None:
-                copy.close()
-                copy = None
-            path.unlink(missing_ok=True)
-        finally:
-            if copy is not None:
-                copy.close()
+        clean_copy(path, delete)
 
 
 def apply_pending_restore(db_path: str | Path, today: date) -> bool:

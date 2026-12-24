@@ -70,6 +70,27 @@ def _gist_file(raw: str | None) -> str:
     return value
 
 
+def _backup_bucket(env: dict[str, str]) -> dict[str, str]:
+    """The bucket for copies of the database: all of it or nothing. A mistake
+    here turns the feature off, it does not stop the bot."""
+    names = ("BACKUP_BUCKET", "BACKUP_ENDPOINT", "BACKUP_ACCESS_KEY_ID", "BACKUP_SECRET_ACCESS_KEY")
+    values = {name.lower(): (env.get(name) or "").strip() for name in names}
+    if not any(values.values()):
+        return {}
+    values["backup_endpoint"] = values["backup_endpoint"].rstrip("/")
+    problem = ""
+    if not all(values.values()):
+        problem = "set all of " + ", ".join(names)
+    elif not re.fullmatch(r"https://[A-Za-z0-9.-]+", values["backup_endpoint"]):
+        problem = "BACKUP_ENDPOINT must look like https://storage.example.com"
+    elif not re.fullmatch(r"[a-z0-9][a-z0-9.-]+", values["backup_bucket"]):
+        problem = "BACKUP_BUCKET must be the S3 name of the bucket"
+    if problem:
+        logging.getLogger(__name__).warning("copies in a bucket are off: %s", problem)
+        return {}
+    return values | {"backup_region": (env.get("BACKUP_REGION") or "").strip() or "auto"}
+
+
 def _chat_id(raw: str | None) -> str:
     value = (raw or "").strip()
     if value and not re.fullmatch(r"-?\d+", value):
@@ -151,6 +172,12 @@ class Settings:
     drip_start: date = date(2026, 10, 8)
     drip_tz: str = "Europe/Lisbon"
     drip_days: frozenset[int] = frozenset(range(7))
+    # Daily copies of the database outside its volume; empty = only on the volume.
+    backup_bucket: str = ""
+    backup_endpoint: str = ""
+    backup_region: str = "auto"
+    backup_access_key_id: str = field(default="", repr=False)
+    backup_secret_access_key: str = field(default="", repr=False)
 
     @property
     def llm_enabled(self) -> bool:
@@ -215,4 +242,5 @@ class Settings:
             drip_start=_date("DRIP_START", env.get("DRIP_START")),
             drip_tz=_timezone(env.get("DRIP_TZ")),
             drip_days=_days(env.get("DRIP_DAYS")),
+            **_backup_bucket(env),
         )

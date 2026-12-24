@@ -169,6 +169,8 @@ PYTHONPATH=src python -m bot
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
 | `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |
 | `DATABASE_PATH` | no | `data/runtime/bot.sqlite3` | SQLite file (git-ignored) |
+| `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY` | no | — | a private S3-compatible bucket for the daily copies of the database, all four or none ([DEPLOY_GUIDE.md](DEPLOY_GUIDE.md)) |
+| `BACKUP_REGION` | no | `auto` | region of that bucket |
 | `DICTIONARY_PATH` | no | `data/dictionary.tsv` | generated dictionary file |
 | `STORE_RAW_TEXT` | no | `false` | store the full checked text (off by default) |
 | `RETENTION_DAYS` | no | `180` | stored corrections are deleted after this |
@@ -214,7 +216,10 @@ provider's variables, never in the repository.
 * Logs contain no message text (library loggers that could print updates are
   kept at WARNING even with `LOG_LEVEL=DEBUG`); tokens/keys are redacted,
   tracebacks included.
-* `/delete_my_data` removes everything linked to your ID; old records are
+* A copy of the database is made every day and kept for 7 days: next to the
+  database and, if `BACKUP_BUCKET` is set, in a private bucket of the hosting.
+* `/delete_my_data` removes everything linked to your ID, from the copies too. If
+  the bucket cannot be reached at that moment, the bot says so; old records are
   purged after `RETENTION_DAYS`.
 
 ## Limitations

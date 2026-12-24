@@ -14,7 +14,8 @@ from telegram.error import TelegramError
 from telegram.ext import Application, ApplicationBuilder
 
 from bot.config import Settings
-from bot.providers.base import make_client
+from bot.providers.base import ProviderError, make_client
+from bot.providers.bucket import Bucket
 from bot.providers.mymemory import MyMemoryProvider
 from bot.providers.wiktionary import WiktionaryProvider
 from bot.services import spending
@@ -28,6 +29,7 @@ from bot.services.translation import TranslationService
 from bot.services.tts import TtsService
 from bot.storage.backup import apply_pending_restore, make_copy
 from bot.storage.database import Database
+from bot.storage.offsite import OffsiteCopies
 from bot.storage.repositories import (
     ActivityRepository,
     AnalyticsRepository,
@@ -102,6 +104,9 @@ class Services:
     recordings: RecordingsRepository | None = None
     waiting: WaitingTasksRepository | None = None
     recorder: Recorder = field(default_factory=Recorder)
+    offsite: OffsiteCopies | None = None
+    # A copy that is being made must not bring back a user who is being deleted.
+    backup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     topic_deck: object = None  # DeckCache over `deck`, made on first use
 
 
@@ -144,6 +149,19 @@ def build_services(
 
         client = client or make_client(settings.http_timeout_seconds)
         recognizer = ElevenLabsProvider(client, settings.elevenlabs_api_key, settings.elevenlabs_model)
+    offsite = None
+    if settings.backup_bucket:
+        client = client or make_client(settings.http_timeout_seconds)
+        offsite = OffsiteCopies(
+            Bucket(
+                client,
+                settings.backup_bucket,
+                settings.backup_endpoint,
+                settings.backup_region,
+                settings.backup_access_key_id,
+                settings.backup_secret_access_key,
+            )
+        )
     if llm is None and settings.llm_enabled:
         from bot.providers.anthropic import AnthropicProvider
 
@@ -159,11 +177,13 @@ def build_services(
         else None
     )
     logger.info(
-        "dictionary: %d headwords; model features: %s; google translate: %s; speech: %s",
+        "dictionary: %d headwords; model features: %s; google translate: %s; speech: %s; "
+        "copies in a bucket: %s",
         len(dictionary),
         getattr(llm, "model", "on") if llm is not None else "off (no ANTHROPIC_API_KEY)",
         "on" if google is not None else "off (no GOOGLE_TRANSLATE_API_KEY)",
         "on" if recognizer is not None else "off (no ELEVENLABS_API_KEY)",
+        "on" if offsite is not None else "off",
     )
     return Services(
         settings=settings,
@@ -198,6 +218,7 @@ def build_services(
         reminders=RemindersRepository(db),
         recordings=RecordingsRepository(db),
         waiting=WaitingTasksRepository(db),
+        offsite=offsite,
     )
 
 
@@ -214,14 +235,23 @@ async def _retention_loop(services: Services) -> None:
         await asyncio.sleep(6 * 3600)
 
 
-async def _backup_loop(services: Services) -> None:
-    """One checked copy of the database a day, kept for a week."""
-    while True:
-        try:
-            if await asyncio.to_thread(make_copy, services.db, date.today()):
+async def make_todays_copy(services: Services, today: date) -> None:
+    """One checked copy of the database a day, kept for a week, on the volume and in the bucket."""
+    try:
+        async with services.backup_lock:
+            if await asyncio.to_thread(make_copy, services.db, today):
                 logger.info("backup: today's copy is ready")
-        except Exception as exc:  # never crash the bot because of a copy
-            logger.warning("backup failed: %s", type(exc).__name__)
+            if services.offsite and await services.offsite.send(services.db.path, today):
+                logger.info("backup: today's copy is in the bucket")
+    except ProviderError as exc:
+        logger.warning("backup: not sent, will try again in an hour: %s", exc)
+    except Exception as exc:  # never crash the bot because of a copy
+        logger.warning("backup failed: %s", type(exc).__name__)
+
+
+async def _backup_loop(services: Services) -> None:
+    while True:
+        await make_todays_copy(services, date.today())
         await asyncio.sleep(3600)
 
 
