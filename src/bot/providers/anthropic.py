@@ -336,29 +336,13 @@ def _with_file(kind: str, media_type: str, data: bytes, text: str) -> list[dict]
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(
-        self,
-        api_key: str,
-        model: str,
-        timeout: float = 30.0,
-        lesson_model: str | None = None,
-        temperature: float | None = None,
-        top_k: int | None = None,
-    ):
+    def __init__(self, api_key: str, model: str, timeout: float = 30.0, lesson_model: str | None = None):
         from anthropic import AsyncAnthropic  # optional dependency at runtime
 
         self.model = model
         # Lesson handouts need careful reading (small print, tables, scans): a
         # stronger model for those calls only. If it fails, the usual model is tried.
         self.lesson_model = lesson_model or model
-        # Only for the usual model, and only while it is an old one: models after
-        # Claude Opus 4.6 refuse both settings, and so does version 2 of this SDK
-        # (that is why they go through extra_body).
-        self._sampling = {
-            name: value
-            for name, value in (("temperature", temperature), ("top_k", top_k))
-            if value is not None
-        }
         self._client = AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=1)
 
     async def _ask(
@@ -373,15 +357,14 @@ class AnthropicProvider:
         options: dict = {"timeout": timeout} if timeout else {}
         if effort:
             options["output_config"] = {"effort": effort}
-        request = {
-            "model": model or self.model,
-            "max_tokens": max_tokens,
-            "system": system,
-            "messages": [{"role": "user", "content": user}],
-            **options,
-        }
         try:
-            message = await self._create(request)
+            message = await self._client.messages.create(
+                model=model or self.model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                **options,
+            )
         except Exception as exc:  # SDK raises many types; never log the payload
             logger.warning("anthropic request failed: %s", type(exc).__name__)
             raise ProviderError(self.name, type(exc).__name__) from None
@@ -393,21 +376,6 @@ class AnthropicProvider:
             logger.warning("anthropic empty response: %s", getattr(message, "stop_reason", "unknown"))
             raise ProviderError(self.name, "empty response")
         return text
-
-    async def _create(self, request: dict):
-        """With LLM_TEMPERATURE and LLM_TOP_K if they are set and the model takes them."""
-        if not self._sampling or request["model"] != self.model:
-            return await self._client.messages.create(**request)
-        try:
-            return await self._client.messages.create(**request, extra_body=dict(self._sampling))
-        except Exception as exc:
-            if getattr(exc, "status_code", None) != 400:
-                raise
-        message = await self._client.messages.create(**request)
-        # The same request went through without them, so they were the reason.
-        logger.warning("%s refuses LLM_TEMPERATURE / LLM_TOP_K, they are ignored from now on", self.model)
-        self._sampling = {}
-        return message
 
     async def _strong_first(self, system: str, user: str | list, strong: dict, usual: dict) -> str:
         """The stronger model, and the usual one if it does not answer."""

@@ -147,11 +147,7 @@ def build_services(
         from bot.providers.anthropic import AnthropicProvider
 
         llm = AnthropicProvider(
-            settings.anthropic_api_key,
-            settings.llm_model,
-            lesson_model=settings.llm_lesson_model,
-            temperature=settings.llm_temperature,
-            top_k=settings.llm_top_k,
+            settings.anthropic_api_key, settings.llm_model, lesson_model=settings.llm_lesson_model
         )
     budget = (
         LlmBudget(metrics, settings.llm_daily_limit, settings.llm_user_daily_limit)

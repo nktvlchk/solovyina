@@ -164,8 +164,6 @@ PYTHONPATH=src python -m bot
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
 | `LLM_MODEL` | no | `claude-haiku-4-5-20251001` | model name (stored with each correction) |
 | `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
-| `LLM_TEMPERATURE` | no | — | 0 to 1, for `LLM_MODEL` only: lower is steadier, higher is more varied. Empty: not sent, the model uses 1.0. Claude Haiku 4.5 takes it; newer models refuse it, then the bot says so in the log and goes on without it |
-| `LLM_TOP_K` | no | — | choose the next token among the K most likely ones; for `LLM_MODEL` only, the same limits as above. Empty or 0: not sent |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
 | `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |
