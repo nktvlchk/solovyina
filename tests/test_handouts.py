@@ -119,7 +119,7 @@ def _provider(main="haiku", lesson="sonnet", fail=()):
     provider.model, provider.lesson_model = main, lesson
     calls = []
 
-    async def fake_ask(system, user, max_tokens, timeout=None, model=None):
+    async def fake_ask(system, user, max_tokens, timeout=None, model=None, kind=None):
         calls.append({"model": model or main, "max_tokens": max_tokens, "timeout": timeout, "user": user})
         if (model or main) in fail:
             raise anthropic_provider.ProviderError("anthropic", "NotFoundError")

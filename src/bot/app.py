@@ -17,6 +17,7 @@ from bot.config import Settings
 from bot.providers.base import make_client
 from bot.providers.mymemory import MyMemoryProvider
 from bot.providers.wiktionary import WiktionaryProvider
+from bot.services import spending
 from bot.services.correction import CorrectionService
 from bot.services.dictionary import Dictionary
 from bot.services.limits import ConcurrencyLimiter, LlmBudget, RateLimiter, SpeechBudget
@@ -147,7 +148,10 @@ def build_services(
         from bot.providers.anthropic import AnthropicProvider
 
         llm = AnthropicProvider(
-            settings.anthropic_api_key, settings.llm_model, lesson_model=settings.llm_lesson_model
+            settings.anthropic_api_key,
+            settings.llm_model,
+            lesson_model=settings.llm_lesson_model,
+            count=spending.counter(metrics),
         )
     budget = (
         LlmBudget(metrics, settings.llm_daily_limit, settings.llm_user_daily_limit)

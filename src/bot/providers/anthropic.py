@@ -325,6 +325,11 @@ Write every comment, advice and explanation in Ukrainian only, simply, up to 20 
 LETTER_MAX_TOKENS = 10000  # the grades, the whole text once more, and room to think
 LETTER_TIMEOUT_SECONDS = 180.0
 
+# Claude Haiku 5 and later think before every answer unless it is switched off, and
+# thinking counts towards max_tokens: the short limits below would leave no answer.
+THINKS_UNLESS_TOLD = "claude-haiku-5"
+THINKING_TOKENS = 2000
+
 _LANG_NAMES = {"uk": "Ukrainian", "ru": "Russian"}
 
 
@@ -336,13 +341,23 @@ def _with_file(kind: str, media_type: str, data: bytes, text: str) -> list[dict]
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, api_key: str, model: str, timeout: float = 30.0, lesson_model: str | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout: float = 30.0,
+        lesson_model: str | None = None,
+        count=None,
+        effort: str | None = None,
+    ):
         from anthropic import AsyncAnthropic  # optional dependency at runtime
 
         self.model = model
         # Lesson handouts need careful reading (small print, tables, scans): a
         # stronger model for those calls only. If it fails, the usual model is tried.
         self.lesson_model = lesson_model or model
+        self._count = count  # (kind, model, input tokens, output tokens), see services/spending.py
+        self._effort = effort  # of the usual model; None: it answers without thinking first
         self._client = AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=1)
 
     async def _ask(
@@ -353,13 +368,20 @@ class AnthropicProvider:
         timeout: float | None = None,
         model: str | None = None,
         effort: str | None = None,
+        kind: str = "other",
     ) -> str:
         options: dict = {"timeout": timeout} if timeout else {}
+        model = model or self.model
+        if model == self.model and model.startswith(THINKS_UNLESS_TOLD):
+            if self._effort:
+                effort, max_tokens = self._effort, max_tokens + THINKING_TOKENS
+            else:
+                options["thinking"] = {"type": "disabled"}
         if effort:
             options["output_config"] = {"effort": effort}
         try:
             message = await self._client.messages.create(
-                model=model or self.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": user}],
@@ -368,6 +390,9 @@ class AnthropicProvider:
         except Exception as exc:  # SDK raises many types; never log the payload
             logger.warning("anthropic request failed: %s", type(exc).__name__)
             raise ProviderError(self.name, type(exc).__name__) from None
+        usage = getattr(message, "usage", None)
+        if self._count is not None and usage is not None:
+            self._count(kind, model, usage.input_tokens, usage.output_tokens)
         text = "".join(
             block.text for block in message.content if getattr(block, "type", "") == "text"
         ).strip()
@@ -392,7 +417,10 @@ class AnthropicProvider:
         Newer models think before they answer, and thinking counts towards
         max_tokens: a small limit left no room for the answer itself."""
         return await self._strong_first(
-            system, user, {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low"}, {"max_tokens": max_tokens}
+            system,
+            user,
+            {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low", "kind": "word"},
+            {"max_tokens": max_tokens, "kind": "word"},
         )
 
     async def translate(self, text: str, source: str, target: str, careful: bool = False) -> str:
@@ -400,26 +428,29 @@ class AnthropicProvider:
             f"Translate from {_LANG_NAMES.get(source, 'the detected language')} "
             f"to {_LANG_NAMES[target]}.\n<text>\n{text}\n</text>"
         )
-        ask = self._ask_careful if careful else self._ask
-        return await ask(TRANSLATE_SYSTEM, prompt, max_tokens=600)
+        if careful:
+            return await self._ask_careful(TRANSLATE_SYSTEM, prompt, max_tokens=600)
+        return await self._ask(TRANSLATE_SYSTEM, prompt, max_tokens=600, kind="translate")
 
     async def translate_auto(self, text: str, careful: bool = False) -> str:
         """Detects ru/uk itself and translates into the other language (raw JSON).
 
         `careful` asks the stronger model: a rare single word has no context,
         and the small model invents a look-alike for it."""
-        ask = self._ask_careful if careful else self._ask
-        return await ask(AUTO_TRANSLATE_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=800)
+        prompt = f"<text>\n{text}\n</text>"
+        if careful:
+            return await self._ask_careful(AUTO_TRANSLATE_SYSTEM, prompt, max_tokens=800)
+        return await self._ask(AUTO_TRANSLATE_SYSTEM, prompt, max_tokens=800, kind="translate")
 
     async def review_letter(self, prompt: str, careful: bool = True) -> str:
         """Grades and corrections for a B2 text. Raw JSON."""
-        return await self._review(LETTER_SYSTEM, prompt, careful)
+        return await self._review(LETTER_SYSTEM, prompt, careful, "letter")
 
     async def review_speech(self, prompt: str, careful: bool = True) -> str:
         """Grades and corrections for the transcript of a B2 monologue. Raw JSON."""
-        return await self._review(SPEECH_SYSTEM, prompt, careful)
+        return await self._review(SPEECH_SYSTEM, prompt, careful, "speaking")
 
-    async def _review(self, system: str, prompt: str, careful: bool) -> str:
+    async def _review(self, system: str, prompt: str, careful: bool, kind: str) -> str:
         strong = careful and self.lesson_model != self.model
         return await self._ask(
             system,
@@ -428,10 +459,11 @@ class AnthropicProvider:
             timeout=LETTER_TIMEOUT_SECONDS,
             model=self.lesson_model if strong else None,
             effort="medium" if strong else None,
+            kind=kind,
         )
 
     async def explain_word(self, word: str) -> str:
-        return await self._ask(EXPLAIN_SYSTEM, f"<term>\n{word}\n</term>", max_tokens=700)
+        return await self._ask(EXPLAIN_SYSTEM, f"<term>\n{word}\n</term>", max_tokens=700, kind="explain")
 
     async def describe_image(self, image: bytes, media_type: str, caption: str = "") -> str:
         if media_type not in _IMAGE_TYPES or not image:
@@ -439,10 +471,12 @@ class AnthropicProvider:
         text = "Read the image and explain the Ukrainian words on it."
         if caption:
             text += f"\n<caption>\n{caption}\n</caption>"
-        return await self._ask(IMAGE_SYSTEM, _with_file("image", media_type, image, text), max_tokens=1400)
+        return await self._ask(
+            IMAGE_SYSTEM, _with_file("image", media_type, image, text), max_tokens=1400, kind="photo"
+        )
 
     async def _ask_lesson(self, user: str | list, system: str = LESSON_SYSTEM) -> str:
-        limits = {"max_tokens": LESSON_MAX_TOKENS, "timeout": LESSON_TIMEOUT_SECONDS}
+        limits = {"max_tokens": LESSON_MAX_TOKENS, "timeout": LESSON_TIMEOUT_SECONDS, "kind": "lesson"}
         return await self._strong_first(system, user, limits, limits)
 
     async def rewrite_notes(self, pairs: list[tuple[str, str]]) -> str:
@@ -464,4 +498,4 @@ class AnthropicProvider:
         return await self._ask_lesson(_with_file(kind, media_type, data, note))
 
     async def check(self, text: str) -> str:
-        return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200)
+        return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200, kind="check")
