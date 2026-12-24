@@ -1,6 +1,7 @@
 """🎓 Письмо B2: a task, then a review by the criteria of the exam (/letter).
 
-The task waits in memory for the user's text. Everything typed meanwhile that
+The task waits in the database for the user's text (up to 6 hours), so an
+update of the bot does not lose it. Everything typed meanwhile that
 is too short to be the text (a word looked up on the way) is handled as usual.
 """
 
@@ -31,8 +32,7 @@ from bot.services.letters import (
 )
 
 make_rng = random.Random
-TASK_KEY = "letter_task"
-TASK_TTL_SECONDS = 6 * 3600
+KIND = "letter"  # of the waiting task
 ICONS = {"full": "✅", "brief": "➖", "none": "❌"}
 
 MENU = (
@@ -69,11 +69,11 @@ def format_task(task: Task) -> str:
     )
 
 
-def _wait_for(context: ContextTypes.DEFAULT_TYPE, task: Task) -> None:
+def _wait_for(update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task) -> None:
     from bot.handlers.modes import MODE_KEY
 
     context.user_data.pop(MODE_KEY, None)  # «Перевір мене», from where the user may have come
-    context.user_data[TASK_KEY] = (task.id, time.time())
+    services(context).waiting.put(user_id(update), KIND, task.id)
 
 
 async def cmd_letter(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -95,7 +95,7 @@ async def on_letter_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         part_id, _, seen = rest.partition(":")
         if part_id in PARTS:
             task = next_task(part_id, make_rng(), seen)
-            _wait_for(context, task)
+            _wait_for(update, context, task)
             rows = [
                 [_button("🔁 Інше завдання", f"lt:p:{part_id}:{task.id}")],
                 [_button("⬅️ Назад", "lt:m")],
@@ -105,26 +105,20 @@ async def on_letter_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
         return
     if action == "a" and rest in TASKS:
-        _wait_for(context, TASKS[rest])
+        _wait_for(update, context, TASKS[rest])
         await reply_html(update.effective_message, format_task(TASKS[rest]))
         return
     if action == "n":  # under a review: the review stays, the menu comes below it
         await reply_html(update.effective_message, MENU, reply_markup=menu_keyboard())
         return
-    context.user_data.pop(TASK_KEY, None)
+    services(context).waiting.clear(user_id(update), KIND)
     await query.edit_message_text(MENU, parse_mode="HTML", reply_markup=menu_keyboard())
 
 
 async def take_letter(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
     """The text for the waiting task. False: this message is something else."""
-    task_id, since = context.user_data.get(TASK_KEY, ("", 0.0))
-    task = TASKS.get(task_id)
-    if task is None:
-        return False
-    if time.time() - since > TASK_TTL_SECONDS:
-        context.user_data.pop(TASK_KEY, None)
-        return False
-    if not looks_like_letter(text, task.part):
+    task = TASKS.get(services(context).waiting.get(user_id(update), KIND))
+    if task is None or not looks_like_letter(text, task.part):
         return False
     await run_review(update, context, task, text)
     return True
@@ -155,7 +149,8 @@ async def run_review(update: Update, context: ContextTypes.DEFAULT_TYPE, task: T
         )
         await status.edit_text(UNAVAILABLE_MESSAGES.get(exc.reason, UNAVAILABLE_MESSAGES["provider"]))
         return
-    context.user_data.pop(TASK_KEY, None)
+    if svc.waiting.get(user_id(update), KIND) == task.id:  # not another one, chosen meanwhile
+        svc.waiting.clear(user_id(update), KIND)
     elapsed = int((time.monotonic() - started) * 1000)
     svc.metrics.incr("requests.letter", elapsed)
     fixes = review.check.corrections

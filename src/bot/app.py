@@ -43,6 +43,7 @@ from bot.storage.repositories import (
     RemindersRepository,
     SavedWordsRepository,
     SettingsRepository,
+    WaitingTasksRepository,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,6 +99,7 @@ class Services:
     activity: ActivityRepository | None = None
     reminders: RemindersRepository | None = None
     recordings: RecordingsRepository | None = None
+    waiting: WaitingTasksRepository | None = None
     recorder: Recorder = field(default_factory=Recorder)
     topic_deck: object = None  # DeckCache over `deck`, made on first use
 
@@ -191,6 +193,7 @@ def build_services(
         activity=ActivityRepository(db),
         reminders=RemindersRepository(db),
         recordings=RecordingsRepository(db),
+        waiting=WaitingTasksRepository(db),
     )
 
 
@@ -199,6 +202,7 @@ async def _retention_loop(services: Services) -> None:
         try:
             removed = services.privacy.purge_older_than(services.settings.retention_days)
             services.analytics.purge_older_than(services.settings.retention_days)
+            services.waiting.purge()
             if removed:
                 logger.info("retention: removed %d old corrections", removed)
         except Exception as exc:  # never crash the bot because of cleanup
@@ -247,8 +251,10 @@ def build_application(settings: Settings, services: Services | None = None) -> A
         app.bot_data["backup_task"] = asyncio.create_task(_backup_loop(services))
         app.bot_data["repair_task"] = asyncio.create_task(_repair_cards(services))
         from bot.handlers.reminders import reminder_loop
+        from bot.handlers.speaking import resume_timers
 
         app.bot_data["reminder_task"] = asyncio.create_task(reminder_loop(app.bot, services))
+        resume_timers(app)
         await app.bot.set_my_commands(COMMANDS)
         await app.bot.set_my_commands(GROUP_COMMANDS, scope=BotCommandScopeAllGroupChats())
         await _set_description(app.bot)

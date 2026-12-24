@@ -3,6 +3,9 @@
 The voice message goes to ElevenLabs, which returns the text; the provider asks
 it to delete the transcript at once. The recording is never written to disk or
 to the database, and a voice message nobody asked for is not sent anywhere.
+
+The chosen topic and the end of the preparation are kept in the database: after
+an update of the bot the topic still waits and the timer still rings.
 """
 
 from __future__ import annotations
@@ -40,10 +43,10 @@ from bot.services.stress import Stress
 logger = logging.getLogger(__name__)
 
 make_rng = random.Random
-TASK_KEY = "speaking_task"
+KIND = "speaking"  # of the waiting task
 BUSY_KEY = "speaking_busy"
 TIMERS = "speaking_timers"  # in bot_data: user id -> the running preparation timer
-TASK_TTL_SECONDS = 6 * 3600
+BELL_GRACE_SECONDS = 600  # a bell missed while the bot was down still rings, if not too late
 MAX_BYTES = 10_000_000
 QUOTE_CHARS = 3500  # of one message with a transcript
 LETTERS = {"A": "А", "B": "Б"}  # of the two topics, as the user sees them
@@ -142,37 +145,50 @@ def task_keyboard(task: Task) -> InlineKeyboardMarkup:
 # ------------------------------------------------------- the task and the timer
 
 
-def _wait_for(update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task) -> None:
+def _wait_for(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, task: Task, bell_at: int | None = None
+) -> None:
     _stop_timer(context, user_id(update))
-    context.user_data[TASK_KEY] = (task.id, time.time())
+    services(context).waiting.put(user_id(update), KIND, task.id, bell_at)
 
 
-def waiting_task(context: ContextTypes.DEFAULT_TYPE) -> Task | None:
-    task_id, since = context.user_data.get(TASK_KEY, ("", 0.0))
-    if time.time() - since > TASK_TTL_SECONDS:
-        context.user_data.pop(TASK_KEY, None)
-        return None
-    return TASKS.get(task_id)
+def waiting_task(svc, uid: int) -> Task | None:
+    return TASKS.get(svc.waiting.get(uid, KIND))
 
 
-def _timers(context: ContextTypes.DEFAULT_TYPE) -> dict[int, asyncio.Task]:
-    return context.application.bot_data.setdefault(TIMERS, {})
+def _timers(app) -> dict[int, asyncio.Task]:
+    return app.bot_data.setdefault(TIMERS, {})
 
 
 def _stop_timer(context: ContextTypes.DEFAULT_TYPE, uid: int) -> None:
-    timer = _timers(context).pop(uid, None)
+    timer = _timers(context.application).pop(uid, None)
     if timer is not None:
         timer.cancel()
+    services(context).waiting.drop_bell(uid)
 
 
-async def _call_to_speak(message, context: ContextTypes.DEFAULT_TYPE, task: Task, uid: int) -> None:
-    await asyncio.sleep(task.part.preparation * 60)
-    _timers(context).pop(uid, None)
-    if waiting_task(context) is task:
+async def _call_to_speak(app, bot, task: Task, uid: int, seconds: float) -> None:
+    await asyncio.sleep(seconds)
+    _timers(app).pop(uid, None)
+    svc = app.bot_data["services"]
+    svc.waiting.drop_bell(uid)
+    if waiting_task(svc, uid) is task:
         with contextlib.suppress(TelegramError):
-            await message.reply_text(
-                f"🔔 Час! Записуйте голосове, говоріть приблизно {_minutes(task.part.minutes)}."
+            await bot.send_message(  # a private chat has the id of the user
+                uid, f"🔔 Час! Записуйте голосове, говоріть приблизно {_minutes(task.part.minutes)}."
             )
+
+
+def resume_timers(app) -> None:
+    """After a restart: ring when the time comes, or at once if it has just passed."""
+    waiting, now = app.bot_data["services"].waiting, time.time()
+    for uid, task_id, bell_at in waiting.bells():
+        task = TASKS.get(task_id)
+        if task is None or now - bell_at > BELL_GRACE_SECONDS:
+            waiting.drop_bell(uid)
+            continue
+        ring = _call_to_speak(app, app.bot, task, uid, max(0.0, bell_at - now))
+        _timers(app)[uid] = asyncio.create_task(ring)
 
 
 async def cmd_speak(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -205,9 +221,10 @@ async def on_speaking_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     if action == "t" and rest in TASKS:
         task, uid = TASKS[rest], user_id(update)
-        _wait_for(update, context, task)
-        _timers(context)[uid] = asyncio.create_task(
-            _call_to_speak(update.effective_message, context, task, uid)
+        seconds = task.part.preparation * 60
+        _wait_for(update, context, task, bell_at=int(time.time()) + seconds)
+        _timers(context.application)[uid] = asyncio.create_task(
+            _call_to_speak(context.application, context.bot, task, uid, seconds)
         )
         await update.effective_message.reply_text(
             f"⏱ Час пішов: {_minutes(task.part.preparation)}. Нагадаю, коли починати. "
@@ -224,7 +241,7 @@ async def on_speaking_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         await reply_html(update.effective_message, MENU, reply_markup=menu_keyboard())
         return
     _stop_timer(context, user_id(update))
-    context.user_data.pop(TASK_KEY, None)
+    services(context).waiting.clear(user_id(update), KIND)
     await query.edit_message_text(MENU, parse_mode="HTML", reply_markup=menu_keyboard())
 
 
@@ -247,7 +264,7 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not available(svc):
         await message.reply_text(OFF)
         return
-    task = waiting_task(context)
+    task = waiting_task(svc, user_id(update))
     if task is None:
         await message.reply_text(
             NO_TASK, reply_markup=InlineKeyboardMarkup([[_button("🎙 Обрати тему", "sp:n")]])
@@ -356,8 +373,8 @@ async def _run(update: Update, context: ContextTypes.DEFAULT_TYPE, job: dict) ->
         text = UNAVAILABLE_MESSAGES.get(exc.reason, UNAVAILABLE_MESSAGES["provider"])
         await fail(f"{text}\n\nРозшифровка вже є, перезаписувати не треба.", exc.reason, retry=True)
         return
-    if waiting_task(context) is task:
-        context.user_data.pop(TASK_KEY, None)
+    if waiting_task(svc, uid) is task:
+        svc.waiting.clear(uid, KIND)
     elapsed = int((time.monotonic() - started) * 1000)
     svc.metrics.incr("requests.speaking", elapsed)
     fixes = review.check.corrections
