@@ -30,7 +30,7 @@ import marisa_trie
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from bot.services.stress import ACUTE, DATA, encode, vowels  # noqa: E402
+from bot.services.stress import ACUTE, DATA, encode, vowels
 
 OVERRIDES = ROOT / "data/stress_overrides.tsv"
 WHEEL_SHA256 = "5292dbb52a79bc8a652fe9cc3e2e5511b0fdabe5481ab9cbe1cd0d246f90cb1f"

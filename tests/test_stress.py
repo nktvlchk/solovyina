@@ -62,3 +62,17 @@ def test_every_override_is_in_the_built_file(stress):
 def test_without_the_file_the_text_stays_as_it_is(tmp_path):
     off = Stress.load(tmp_path / "missing")
     assert not off.enabled and off.mark("Офіси потрібні") == "Офіси потрібні"
+
+
+def test_a_word_is_shown_with_its_stress_only_when_it_is_certain():
+    stress = Stress.load()
+    # Words that both models got wrong on 24.12.2026, see docs/models.md.
+    for right in (
+        "фарту́х", "одина́дцять", "по́друга", "руко́пис", "нена́видіти", "озна́ка",
+        "котри́й", "при́ятель", "кропива́", "дочка́",
+    ):  # fmt: skip
+        assert stress.word(right.replace("\u0301", "")) == right
+    assert stress.word("замок") == ""  # за́мок or замо́к
+    assert stress.word("кіт") == "" and stress.word("зюзюкало") == ""
+    assert stress.word("руда кропива") in ("", "руда́ кропива́")
+    assert Stress(None).word("подруга") == ""

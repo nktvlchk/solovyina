@@ -17,7 +17,6 @@ from bot.handlers import (
     admin,
     bugs,
     common,
-    compare,
     correction,
     exam,
     feedback,
@@ -82,7 +81,6 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("remind", reminders.cmd_remind, filters=PRIVATE))
     app.add_handler(CommandHandler("stats", admin.cmd_stats, filters=PRIVATE))
     app.add_handler(CommandHandler("export_stats", admin.cmd_export_stats, filters=PRIVATE))
-    app.add_handler(CommandHandler("compare", compare.cmd_compare, filters=PRIVATE))
     app.add_handler(CommandHandler("bugs", bugs.cmd_bugs, filters=PRIVATE))
     app.add_handler(CommandHandler("export_bugs", bugs.cmd_export_bugs, filters=PRIVATE))
     # Tappable /done_12 and /reopen_12 from the /bugs list (admin only).
@@ -104,7 +102,6 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(letters.on_letter_callback, pattern=r"^lt:"))
     app.add_handler(CallbackQueryHandler(speaking.on_speaking_callback, pattern=r"^sp:"))
     app.add_handler(CallbackQueryHandler(exam.on_exam_callback, pattern=r"^ex:"))
-    app.add_handler(CallbackQueryHandler(compare.on_compare_callback, pattern=r"^cmp:"))
     app.add_handler(CallbackQueryHandler(hearing.on_hearing_callback, pattern=r"^hr:"))
     app.add_handler(CallbackQueryHandler(listening.on_listen_callback, pattern=r"^ls:"))
     app.add_handler(CallbackQueryHandler(reading.on_reading_callback, pattern=r"^rd:"))

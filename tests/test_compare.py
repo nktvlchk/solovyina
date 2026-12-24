@@ -4,15 +4,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from scripts import compare_examples as data
+from scripts import compare_models as compare
 
 from bot.handlers import admin
-from bot.handlers import compare as ch
 from bot.providers.anthropic import THINKING_TOKENS, AnthropicProvider
 from bot.providers.base import ProviderError
-from bot.services import compare, spending
-from bot.services import compare_data as data
-from bot.services.stress import Stress
-from tests.conftest import make_context, make_update
+from bot.services import spending
 
 OLD, NEW = "claude-haiku-4-5-20251001", "claude-haiku-5-5"
 
@@ -54,12 +52,6 @@ class Ideal:
         known = {phrase: needed for phrase, needed, _ in data.PHRASES} | dict(data.WORDS)
         return json.dumps({"source": "ru", "translation": "не знаю" if self.lazy else known[text][0]})
 
-    async def explain_word(self, word):
-        self._spend()
-        stress = word if self.lazy else dict(data.STRESSED)[word]
-        entry = {"word": word, "stress": stress, "definitions": ["пояснення"], "example": "Речення."}
-        return json.dumps(entry)
-
 
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch):
@@ -67,29 +59,26 @@ def no_pause(monkeypatch):
 
 
 def test_the_examples_are_what_they_say():
-    assert [len(examples) for examples in compare.GROUPS.values()] == [30, 30, 40, 40, 20, 12, 12]
+    assert [len(examples) for examples in compare.GROUPS.values()] == [30, 30, 40, 40, 20, 12]
     for sentence, wrong, right in data.WRONG + data.WRONG_2:
         assert sentence.count(wrong) == 1 and right
     texts = [row[0] for row in data.WRONG + data.WRONG_2] + [*data.RIGHT, *data.RIGHT_2]
     assert len(set(texts)) == len(texts)
     # The usual model gets only what is longer than a few words, as in the bot.
     assert all(len(phrase.split()) > 4 for phrase, _, _ in data.PHRASES)
-    stress = Stress.load()
-    assert all(stress.mark(word) == stressed for word, stressed in data.STRESSED)
 
 
 async def test_a_perfect_model_gets_everything_and_a_lazy_one_only_what_was_right():
-    best, worst = (compare.Score(compare.VARIANTS[0]) for _ in range(2))
+    best, worst = (compare.Score(OLD) for _ in range(2))
     await compare.run(Ideal(best), best)
     await compare.run(Ideal(worst, lazy=True), worst)
     assert best.notes == [] and best.failed == 0
     assert best.right == {group: len(examples) for group, examples in compare.GROUPS.items()}
     assert sum(worst.right.values()) == 70  # the sentences without a mistake
-    assert len(worst.notes) == compare.SIZE - 70 and "не помітив" in compare.details([worst])
-    text = compare.summary([best, worst])
-    assert "виправив помилок, нові приклади: 30 з 30" in text
-    assert "виправив помилок, нові приклади: 0 з 30" in text
-    assert "0,0 с, $0.28 за все" in text  # 184 answers, 1000 + 100 tokens each
+    assert len(worst.notes) == compare.SIZE - 70 and "not noticed" in compare.report(worst)
+    assert "mistakes corrected, round 2: 30 of 30" in compare.report(best)
+    assert "mistakes corrected, round 2: 0 of 30" in compare.report(worst)
+    assert "0.0 s, all: $0.26" in compare.report(best)  # 172 answers, 1000 + 100 tokens each
 
 
 def test_a_right_sentence_may_get_advice_but_not_a_correction():
@@ -107,49 +96,11 @@ def test_a_banned_word_spoils_a_translation():
 
 
 async def test_a_model_that_is_not_there_is_given_up_soon():
-    score = compare.Score(compare.VARIANTS[1])
+    score = compare.Score(NEW)
     provider = Ideal(score, broken=True)
     await compare.run(provider, score)
     assert score.failed == compare.SIZE
     assert provider.asked <= compare.TRIES * compare.AT_ONCE
-
-
-# ------------------------------------------------------------------ the command
-
-
-async def test_only_an_admin_can_start_it_and_it_asks_first(make_services, monkeypatch):
-    ctx = make_context(make_services(ADMIN_IDS="999", ANTHROPIC_API_KEY="k"))
-    started = []
-
-    def provider(svc, variant, score):
-        started.append(variant.title)
-        return Ideal(score)
-
-    monkeypatch.setattr(ch, "make_provider", provider)
-    stranger = make_update("/compare", user_id=1)
-    await ch.cmd_compare(stranger, ctx)
-    assert "лише адміністратору" in stranger.effective_message.sent[0]["text"]
-    await ch.on_compare_callback(make_update(callback="cmp:go", user_id=1), ctx)
-    asked = make_update("/compare", user_id=999)
-    await ch.cmd_compare(asked, ctx)
-    sent = asked.effective_message.sent[0]
-    assert "368 запитів" in sent["text"] and started == []
-
-    files = []
-
-    async def reply_document(document, caption):
-        files.append(document.input_file_content.decode())
-
-    go = make_update(callback=sent["reply_markup"].inline_keyboard[0][0].callback_data, user_id=999)
-    go.effective_message.reply_document = reply_document
-    await ch.on_compare_callback(go, ctx)
-    assert started == ["Зараз: Haiku 4.5", "План: Haiku 5.5"]
-    assert "Порівняння моделей" in go.effective_message.sent[-1]["text"] and "Усе як треба" in files[0]
-    assert ctx.application.bot_data.get(ch.RUNNING) is None
-    ctx.application.bot_data[ch.RUNNING] = True
-    again = make_update(callback="cmp:go", user_id=999)
-    await ch.on_compare_callback(again, ctx)
-    assert again.callback_query.answers == ["Порівняння вже йде."]
 
 
 # ------------------------------------------------------------------- the money

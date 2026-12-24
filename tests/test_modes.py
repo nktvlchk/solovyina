@@ -9,7 +9,6 @@ EXPLANATION = json.dumps(
     {
         "word": "кіт",
         "part_of_speech": "іменник",
-        "stress": "кі́т",
         "definitions": ["Свійська тварина родини котових."],
         "example": "Кіт спить на дивані.",
         "synonyms": ["котик"],
@@ -104,7 +103,6 @@ async def test_explain_short_expression(make_services):
         {
             "word": "ласий на гроші",
             "part_of_speech": "стійкий вислів",
-            "stress": "",
             "definitions": ["Той, хто надмірно прагне грошей."],
             "example": "Він був ласий на легкі гроші.",
             "synonyms": ["жадібний"],
@@ -117,6 +115,16 @@ async def test_explain_short_expression(make_services):
     text = update.effective_message.sent[-1]["text"]
     assert "надмірно прагне грошей" in text
     assert "Жадный" not in text
+
+
+async def test_the_stress_is_from_the_dictionary_not_from_the_model(make_services):
+    for word, shown in (("подруга", "Наголос: <b>по́друга</b>"), ("зюзюкало", "")):
+        entry = json.loads(EXPLANATION) | {"word": word, "stress": "подру́га"}
+        svc = make_services(llm=FakeLLM(explain=json.dumps(entry)), ANTHROPIC_API_KEY="k")
+        update = make_update(f"/explain {word}")
+        await modes.cmd_explain(update, make_context(svc))
+        text = update.effective_message.sent[-1]["text"]
+        assert "подру́га" not in text and ("Наголос" in text) == bool(shown) and shown in text
 
 
 async def test_explain_never_falls_back_to_russian_translation(make_services):

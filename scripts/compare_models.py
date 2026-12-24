@@ -1,40 +1,39 @@
-"""Comparing models on examples with a known answer (/compare, admins only).
+#!/usr/bin/env python3
+"""Compare models on examples with a known answer, before the bot changes its model.
 
-The prompts, the limits and the parsers are those the bot works with, so the
-result says how the bot itself would do with another model. An answer is
+The instructions, the limits and the parsers are those the bot works with, so
+the result says how the bot itself would do with another model. An answer is
 checked by the program: no model judges another one.
+
+    ANTHROPIC_API_KEY=... python scripts/compare_models.py claude-haiku-5-5 claude-haiku-4-5-20251001
+
+Costs a few cents to a few dimes and takes some minutes. Results: docs/models.md.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "src")]
+
+from scripts import compare_examples as data
 
 from bot.models.correction import ParseError, Severity, parse_check_response
-from bot.models.explanation import ExplanationParseError, parse_explanation
 from bot.providers.base import ProviderError
-from bot.services import compare_data as data
 from bot.services.spending import cost, dollars
 from bot.services.translation import _parse_auto
 
-AT_ONCE = 2  # requests of one variant at a time: people use the bot meanwhile
+AT_ONCE = 2  # requests to one model at a time
 TRIES = 6
 PAUSE_SECONDS = 20  # after a refused request, most likely the limit per minute
-
-
-@dataclass(frozen=True)
-class Variant:
-    title: str
-    model: str
-
-
-VARIANTS = (
-    Variant("Зараз: Haiku 4.5", "claude-haiku-4-5-20251001"),
-    Variant("План: Haiku 5.5", "claude-haiku-5-5"),
-)
 
 
 @dataclass(frozen=True)
@@ -46,7 +45,7 @@ class Example:
 
 @dataclass
 class Score:
-    variant: Variant
+    model: str
     right: Counter = field(default_factory=Counter)  # group -> how many
     dead: bool = False  # the very first example got no answer: the rest are not tried
     failed: int = 0  # no answer, or one that cannot be read
@@ -69,7 +68,7 @@ def judge_wrong(raw: str, sentence: str, wrong: str, right: tuple[str, ...]) -> 
     corrected = parse_check_response(raw, sentence).corrected_text
     if _has(corrected, right) and not _has(f"{corrected} ", (wrong,)):
         return None
-    return "не помітив" if corrected == sentence else corrected
+    return "not noticed" if corrected == sentence else corrected
 
 
 def judge_right(raw: str, sentence: str) -> str | None:
@@ -84,14 +83,6 @@ def judge_translation(raw: str, needed: tuple[str, ...], banned: tuple[str, ...]
     if answer is None:
         raise ParseError("unreadable translation")
     return None if _has(answer[1], needed) and not _has(answer[1], banned) else answer[1]
-
-
-def judge_stress(raw: str, word: str, stressed: str) -> str | None:
-    try:
-        told = parse_explanation(raw, word).stress
-    except ExplanationParseError as exc:
-        raise ParseError(str(exc)) from None
-    return None if told.casefold() == stressed else told or "без наголосу"
 
 
 def _wrong(examples) -> tuple[Example, ...]:
@@ -110,20 +101,17 @@ def _translated(examples) -> tuple[Example, ...]:
 
 
 GROUPS = {
-    "виправив помилок, нові приклади": _wrong(data.WRONG_2),
-    "не зіпсував правильних, нові приклади": _right(data.RIGHT_2),
-    "виправив помилок, минулі приклади": _wrong(data.WRONG),
-    "не зіпсував правильних, минулі приклади": _right(data.RIGHT),
-    "добре переклав фраз": _translated(data.PHRASES),
-    "переклав рідкісних слів": _translated(data.WORDS),
-    "правильний наголос у «Поясни слово»": tuple(
-        Example(row[0], "explain_word", lambda raw, row=row: judge_stress(raw, *row)) for row in data.STRESSED
-    ),
+    "mistakes corrected, round 2": _wrong(data.WRONG_2),
+    "right sentences left alone, round 2": _right(data.RIGHT_2),
+    "mistakes corrected, round 1": _wrong(data.WRONG),
+    "right sentences left alone, round 1": _right(data.RIGHT),
+    "phrases translated well": _translated(data.PHRASES),
+    "rare words translated": _translated(data.WORDS),
 }
 SIZE = sum(map(len, GROUPS.values()))
 
 
-async def run(provider, score: Score, tick: Callable[[], None] = lambda: None) -> Score:
+async def run(provider, score: Score) -> Score:
     """All examples through one provider. `score.count` must be the counter of the provider."""
     gate = asyncio.Semaphore(AT_ONCE)
 
@@ -134,7 +122,6 @@ async def run(provider, score: Score, tick: Callable[[], None] = lambda: None) -
                 score.right[group] += 1
             else:
                 score.notes.append(f"[{group}] {example.text}: {note}")
-        tick()
 
     await asyncio.gather(*(one(group, example) for group, examples in GROUPS.items() for example in examples))
     return score
@@ -154,30 +141,41 @@ async def _ask(provider, score: Score, example: Example) -> str | None:
             return example.judge(raw)
         except ParseError:
             score.failed += 1
-            return "відповідь не читається"
+            return "unreadable answer"
     score.dead = not score.seconds
     score.failed += 1
-    return "немає відповіді"
+    return "no answer"
 
 
-def summary(scores: list[Score]) -> str:
-    lines = ["⚖️ <b>Порівняння моделей</b>"]
+def report(score: Score) -> str:
+    """The numbers, then every example that went wrong, for a person to look at."""
+    middle = sorted(score.seconds)[len(score.seconds) // 2] if score.seconds else 0
+    price = cost(score.model, score.tokens_in, score.tokens_out)
+    lines = [f"## {score.model}", ""]
+    lines += [f"- {group}: {score.right[group]} of {len(examples)}" for group, examples in GROUPS.items()]
+    lines.append(f"- no answer or an unreadable one: {score.failed}")
+    lines.append(
+        f"- usual answer: {middle:.1f} s, all: {dollars(price) if price is not None else 'price unknown'}"
+    )
+    return "\n".join([*lines, "", *(f"  - {note}" for note in sorted(score.notes)), ""])
+
+
+async def main(models: list[str], key: str) -> None:
+    from bot.providers.anthropic import AnthropicProvider
+
+    scores = [Score(model) for model in models]
+    print(f"{SIZE * len(models)} requests…", file=sys.stderr)
+    await asyncio.gather(
+        *(
+            run(AnthropicProvider(key, score.model, lesson_model=score.model, count=score.count), score)
+            for score in scores
+        )
+    )
     for score in scores:
-        lines += ["", f"<b>{score.variant.title}</b>"]
-        lines += [f"• {group}: {score.right[group]} з {len(examples)}" for group, examples in GROUPS.items()]
-        if score.failed:
-            lines.append(f"• без відповіді: {score.failed}")
-        middle = sorted(score.seconds)[len(score.seconds) // 2] if score.seconds else 0
-        price = cost(score.variant.model, score.tokens_in, score.tokens_out)
-        paid = f", {dollars(price)} за все" if price is not None else ""
-        lines.append(f"• звичайна відповідь: {middle:.1f} с{paid}".replace(".", ",", 1))
-    return "\n".join(lines)
+        print(report(score))
 
 
-def details(scores: list[Score]) -> str:
-    """Every example that went wrong, for a person to look at."""
-    parts = ["# Порівняння моделей: де відповідь не така, як очікували"]
-    for score in scores:
-        notes = [f"- {note}" for note in sorted(score.notes)] or ["Усе як треба."]
-        parts += ["", f"## {score.variant.title} ({score.variant.model})", "", *notes]
-    return "\n".join(parts) + "\n"
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit(__doc__)
+    asyncio.run(main(sys.argv[1:], os.environ["ANTHROPIC_API_KEY"]))

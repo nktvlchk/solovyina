@@ -22,7 +22,6 @@ class WordExplanation:
     part_of_speech: str
     definitions: tuple[str, ...]
     example: str
-    stress: str = ""
     synonyms: tuple[str, ...] = ()
 
 
@@ -48,7 +47,6 @@ def parse_explanation(raw: str, query: str) -> WordExplanation:
 
     word = _short(data.get("word", query), 80)
     part = _short(data.get("part_of_speech", ""), 80)
-    stress = _short(data.get("stress", ""), 80)
     example = _short(data.get("example", ""), 300)
     raw_definitions = data.get("definitions", [])
     raw_synonyms = data.get("synonyms", [])
@@ -56,7 +54,7 @@ def parse_explanation(raw: str, query: str) -> WordExplanation:
         raise ExplanationParseError("lists missing")
     definitions = tuple(definition for item in raw_definitions[:3] if (definition := _short(item, 300)))
     synonyms = tuple(synonym for item in raw_synonyms[:5] if (synonym := _short(item, 80)))
-    all_text = " ".join((word, part, stress, example, *definitions, *synonyms))
+    all_text = " ".join((word, part, example, *definitions, *synonyms))
     if (
         not word
         or not definitions
@@ -70,6 +68,5 @@ def parse_explanation(raw: str, query: str) -> WordExplanation:
         part_of_speech=part,
         definitions=definitions,
         example=example,
-        stress=stress,
         synonyms=synonyms,
     )

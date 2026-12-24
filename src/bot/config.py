@@ -131,7 +131,7 @@ class Settings:
     dictionary_path: Path = DEFAULT_DICTIONARY
     store_raw_text: bool = False
     log_level: str = "INFO"
-    llm_model: str = "claude-haiku-4-5-20251001"
+    llm_model: str = "claude-haiku-5-5"
     # Handouts (photos, PDFs) are read by a stronger model; everything else stays on llm_model.
     llm_lesson_model: str = "claude-sonnet-5-5"
     llm_daily_limit: int = 500
@@ -195,7 +195,7 @@ class Settings:
             dictionary_path=Path(env.get("DICTIONARY_PATH") or DEFAULT_DICTIONARY),
             store_raw_text=_bool("STORE_RAW_TEXT", env.get("STORE_RAW_TEXT"), False),
             log_level=log_level,
-            llm_model=(env.get("LLM_MODEL") or "claude-haiku-4-5-20251001").strip(),
+            llm_model=(env.get("LLM_MODEL") or "claude-haiku-5-5").strip(),
             llm_lesson_model=(env.get("LLM_LESSON_MODEL") or "claude-sonnet-5-5").strip(),
             llm_daily_limit=_int("LLM_DAILY_LIMIT", env.get("LLM_DAILY_LIMIT"), 500),
             llm_user_daily_limit=_int("LLM_USER_DAILY_LIMIT", env.get("LLM_USER_DAILY_LIMIT"), 60, 1),
