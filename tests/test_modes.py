@@ -135,6 +135,8 @@ async def test_the_stress_is_from_the_dictionary_not_from_the_model(make_service
     assert await _stress_shown(make_services, "подруга", wiktionary) == "Наголос: <b>по́друга</b>"
     both = await _stress_shown(make_services, "замок", wiktionary)
     assert both == "Наголос: <b>за́мок</b> або <b>замо́к</b> <i>(у словнику є обидва)</i>"
+    both = await _stress_shown(make_services, "помилка", wiktionary)
+    assert both == "Наголос: <b>по́милка</b> або <b>поми́лка</b> <i>(у словнику є обидва)</i>"
     assert await _stress_shown(make_services, "кіт", wiktionary) == ""
     assert wiktionary.calls == []  # asked only when the dictionary has nothing
 

@@ -101,7 +101,15 @@ def test_a_word_with_two_stresses_has_both(stress):
         ("хороше", "", ["хо́роше", "хоро́ше"]),
         ("видати", "дієслово", ["ви́дати", "вида́ти"]),  # two verbs
         ("галушки", "іменник", ["галу́шки", "галушки́"]),  # a form: one галу́шки, many галушки́
+        ("захисник", "іменник", ["захи́сник", "захисни́к"]),  # two marks in the source: both are right
+        ("ядерний", "прикметник", ["я́дерний", "яде́рний"]),
     ],
 )
 def test_a_word_on_its_own_has_the_stress_of_its_dictionary_form(stress, word, part, marked):
-    assert stress.word(word) == "" and stress.variants(word, part) == marked
+    assert stress.variants(word, part) == marked and stress.word(word) == ""
+
+
+def test_where_both_are_right_a_text_gets_one_and_a_word_on_its_own_both(stress):
+    assert stress.mark("помилка") == "поми́лка"
+    assert stress.variants("помилка", "іменник") == ["по́милка", "поми́лка"]
+    assert stress.mark("обід") == "обі́д" and stress.variants("обід") == []  # «о́бід» is another, rare word

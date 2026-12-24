@@ -181,8 +181,9 @@ async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
 
 async def _stress_line(svc, word: str, part_of_speech: str) -> str:
     """Never from the model: it put the stress wrong in 8 words of 12 (docs/models.md)."""
-    certain = svc.stress.word(word)
-    variants = [certain] if certain else svc.stress.variants(word, part_of_speech)
+    variants = svc.stress.variants(word, part_of_speech)
+    if not variants and (certain := svc.stress.word(word)):
+        variants = [certain]
     if variants:
         note = {1: "", 2: " <i>(у словнику є обидва)</i>"}.get(len(variants), " <i>(у словнику є всі)</i>")
         return "Наголос: " + " або ".join(f"<b>{esc_line(variant)}</b>" for variant in variants) + note

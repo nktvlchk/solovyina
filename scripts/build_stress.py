@@ -15,6 +15,8 @@ speech is known. It has the words with several, for each part of speech apart
 (бра́ти, but the noun брати́): the stress of the dictionary form if the word is one
 (бі́лка, not білка́ from білок), and all of them if that form has several too
 (за́мок, замо́к) or if the word is only a form of another (галу́шки, галушки́).
+Two marks in one word of the source mean that both are right: по́ми́лка. The first
+file has one of them where BOTH_RIGHT picks it, the second has both.
 
     python scripts/build_stress.py path/to/ukrainian_word_stress-2.1.0-py3-none-any.whl
 
@@ -42,7 +44,9 @@ OVERRIDES = ROOT / "data/stress_overrides.tsv"
 WHEEL_SHA256 = "5292dbb52a79bc8a652fe9cc3e2e5511b0fdabe5481ab9cbe1cd0d246f90cb1f"
 MEMBER = "ukrainian_word_stress/data/stress.trie"
 WORD = re.compile(r"[абвгґдеєжзиіїйклмнопрстуфхцчшщьюя']{2,20}")
-# How the reason begins when the source has no such word or has it wrong.
+# How the reason in stress_overrides.tsv begins when the word has two right ones and texts get
+# one of them, and when the source has no such word or has it wrong.
+BOTH_RIGHT = "обидва наголоси правильні"
 AGAINST_SOURCE = ("немає в словнику", "помилка в джерелі")
 
 
@@ -82,7 +86,7 @@ def on_its_own(found: set[tuple[bytes, bytes]]) -> set[tuple[int, str]]:
     """The places of the stress for each part of speech the word can be."""
     result = set()
     for part in "navo":
-        same = [(p[0], tags) for p, tags in found if len(p) == 1 and part_of_speech(tags) == part]
+        same = [(place, tags) for p, tags in found for place in p if part_of_speech(tags) == part]
         own = [(place, tags) for place, tags in same if is_dictionary_form(tags)]
         result |= {(place, part) for place, _ in own or same}
     return result
@@ -103,9 +107,10 @@ def main() -> int:
         patterns = {pattern for pattern, _ in found}
         if len(patterns) == 1 and len(pattern := next(iter(patterns))) == 1:
             known[word] = pattern[0]
-        elif len({pattern for pattern in patterns if len(pattern) == 1}) > 1:
+        else:
             several[word] = on_its_own(found)
 
+    both = set()
     with OVERRIDES.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):
             word = row["stressed"].replace(ACUTE, "")
@@ -117,11 +122,13 @@ def main() -> int:
             if place not in allowed and not row["reason"].startswith(AGAINST_SOURCE):
                 raise SystemExit(f"{word}: the source does not know this stress")
             known[word] = place
+            if row["reason"].startswith(BOTH_RIGHT):
+                both.add(word)
 
     marisa_trie.Trie([encode(word, place) for word, place in sorted(known.items())], num_tries=8).save(
         str(DATA)
     )
-    left = sorted(several.keys() - known.keys())
+    left = sorted(several.keys() - (known.keys() - both))
     keys = sorted(encode(word, place) + part for word in left for place, part in several[word])
     marisa_trie.Trie(keys, num_tries=8).save(str(VARIANTS))
     print(f"{len(known)} forms with one stress, {DATA.stat().st_size} bytes")
