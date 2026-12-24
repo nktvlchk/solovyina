@@ -23,7 +23,7 @@ ask the Apertium maintainers to confirm "GPL-2.0-or-later" for this pair.
 |---|---|
 | Project | ukrainian-word-stress 2.1.0 by lang-uk |
 | Upstream | https://github.com/lang-uk/ukrainian-word-stress, https://pypi.org/project/ukrainian-word-stress/2.1.0/ |
-| Bundled as | `data/stress.marisa`: only the word forms with one stress, without grammar tags, plus the choices in `data/stress_overrides.tsv` |
+| Bundled as | `data/stress.marisa`: only the word forms with one stress, without grammar tags, plus the choices in `data/stress_overrides.tsv`; `data/stress_variants.marisa`: the forms with several |
 | SHA-256 of the source wheel | `5292dbb52a79bc8a652fe9cc3e2e5511b0fdabe5481ab9cbe1cd0d246f90cb1f` |
 | License | MIT, Copyright (c) 2022 lang-uk (text below) |
 | Data | The upstream dictionary says it was made from «Словники України» of the Ukrainian Lingua-Information Fund, NAS of Ukraine. Its own repository has no license file; the MIT license is that of the package that ships it |

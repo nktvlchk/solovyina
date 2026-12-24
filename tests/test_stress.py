@@ -76,3 +76,32 @@ def test_a_word_is_shown_with_its_stress_only_when_it_is_certain():
     assert stress.word("кіт") == "" and stress.word("зюзюкало") == ""
     assert stress.word("руда кропива") in ("", "руда́ кропива́")
     assert Stress(None).word("подруга") == ""
+
+
+def test_a_word_with_two_stresses_has_both(stress):
+    assert stress.variants("замок") == ["за́мок", "замо́к"]
+    assert stress.variants("Вигода") == ["Ви́года", "Виго́да"]
+    for word in ("подруга", "зюзюкало", "кіт", "руда кропива", ""):  # one, none, no choice, a phrase
+        assert stress.variants(word) == []
+    assert Stress(None).variants("замок") == []
+
+
+@pytest.mark.parametrize(
+    ("word", "part", "marked"),
+    [
+        ("білка", "іменник, ж. р.", ["бі́лка"]),  # білка́ is a form of білок
+        ("вина", "іменник", ["вина́"]),  # ви́на is the plural
+        ("голуб", "іменник", ["го́луб"]),  # голу́б is a form of a verb
+        ("брати", "дієслово", ["бра́ти"]),
+        ("брати", "Іменник (множина)", ["брати́"]),
+        ("брати", "", ["бра́ти", "брати́"]),  # the part of speech is not known
+        ("брати", "прислівник", ["бра́ти", "брати́"]),  # or is not one the dictionary has
+        ("хороше", "прикметник", ["хоро́ше"]),
+        ("хороше", "прислівник", ["хо́роше"]),
+        ("хороше", "", ["хо́роше", "хоро́ше"]),
+        ("видати", "дієслово", ["ви́дати", "вида́ти"]),  # two verbs
+        ("галушки", "іменник", ["галу́шки", "галушки́"]),  # a form: one галу́шки, many галушки́
+    ],
+)
+def test_a_word_on_its_own_has_the_stress_of_its_dictionary_form(stress, word, part, marked):
+    assert stress.word(word) == "" and stress.variants(word, part) == marked

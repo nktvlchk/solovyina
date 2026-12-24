@@ -52,3 +52,4 @@ class WiktionaryEntry:
     examples: tuple[str, ...] = ()
     url: str = ""
     also_russian: bool = False  # the same spelling is a Russian word too
+    stress: str = ""  # the word with its mark, if the page has one and only one

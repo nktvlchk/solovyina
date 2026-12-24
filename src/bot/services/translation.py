@@ -14,6 +14,7 @@ provider is tried. Each result carries the source that ACTUALLY produced it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -35,6 +36,8 @@ from bot.services.limits import LlmBudget
 from bot.storage.repositories import MetricsRepository
 
 logger = logging.getLogger(__name__)
+
+STRESS_WAIT_SECONDS = 4  # «Поясни слово» is ready by then and waits only for this line
 
 
 class TranslationUnavailable(Exception):
@@ -301,6 +304,14 @@ class TranslationService:
             return False
         entry = await self._wiktionary(normalize(word))
         return entry is not None and not entry.also_russian
+
+    async def wiktionary_stress(self, word: str) -> WiktionaryEntry | None:
+        """The page of a word whose stress is marked there. The answer does not wait for it long."""
+        try:
+            entry = await asyncio.wait_for(self._wiktionary(normalize(word)), STRESS_WAIT_SECONDS)
+        except TimeoutError:
+            return None
+        return entry if entry is not None and entry.stress else None
 
     # ------------------------------------------------------------ auto (Claude)
     async def translate_auto(

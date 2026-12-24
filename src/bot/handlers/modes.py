@@ -20,6 +20,7 @@ from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
 from bot.handlers.util import command_text, is_private, reply_html, services, track, user_id
+from bot.services.stress import vowels
 from bot.services.translation import ExplanationUnavailable
 
 CHECK, EXPLAIN, REMEMBER = ("check", "explain", "remember")
@@ -154,10 +155,9 @@ async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
     if result.part_of_speech:
         heading += f" · <i>{esc_line(result.part_of_speech)}</i>"
     lines = [heading]
-    # From the dictionary: the model put it wrong in 8 words of 12 (docs/models.md).
-    stressed = svc.stress.word(result.word)
-    if stressed:
-        lines.append(f"Наголос: <b>{esc_line(stressed)}</b>")
+    stress = await _stress_line(svc, result.word, result.part_of_speech)
+    if stress:
+        lines.append(stress)
     lines.append("")
     lines.extend(f"{index}. {esc(definition)}" for index, definition in enumerate(result.definitions, 1))
     lines += ["", f"💬 <i>{esc_line(result.example)}</i>"]
@@ -177,6 +177,21 @@ async def run_explain(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
         report=report_button(svc, update, "explain", text, "llm"),
     )
     await reply_html(update.effective_message, "\n".join(lines), reply_markup=markup)
+
+
+async def _stress_line(svc, word: str, part_of_speech: str) -> str:
+    """Never from the model: it put the stress wrong in 8 words of 12 (docs/models.md)."""
+    certain = svc.stress.word(word)
+    variants = [certain] if certain else svc.stress.variants(word, part_of_speech)
+    if variants:
+        note = {1: "", 2: " <i>(у словнику є обидва)</i>"}.get(len(variants), " <i>(у словнику є всі)</i>")
+        return "Наголос: " + " або ".join(f"<b>{esc_line(variant)}</b>" for variant in variants) + note
+    if vowels(word.lower()) < 2 or " " in word:
+        return ""
+    page = await svc.translation.wiktionary_stress(word)
+    if page is None:
+        return ""
+    return f'Наголос: <b>{esc_line(page.stress)}</b> (<a href="{page.url}">Вікісловник</a>)'
 
 
 async def show_mistakes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
