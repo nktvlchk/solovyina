@@ -16,6 +16,10 @@ from bot.handlers.util import reply_html, services, user_id
 
 EVENT_LABELS = {
     "start": "старт",
+    "help": "довідка",
+    "topics": "Слова й Граматика",
+    "quiz": "тренування",
+    "remind": "нагадування",
     "translate": "переклад",
     "say": "Як сказати?",
     "explain": "Поясни слово",
@@ -31,7 +35,7 @@ EVENT_LABELS = {
     "tts": "озвучка",
     "mistakes": "Мої помилки",
     "review": "повторення",
-    "practice": "тренування",
+    "practice": "практика (стара)",
     "progress": "прогрес",
     "deck": "колода уроків",
     "remember": "запам'ятати",
@@ -40,6 +44,39 @@ EVENT_LABELS = {
     "rate_limited": "ліміт запитів",
     "bug_report": "🐞 помилка бота",
 }
+DETAIL_LABELS = {
+    "auto": "мову визначив бот",
+    "word": "слово",
+    "phrase": "фраза",
+    "error": "помилка",
+    "not_error": "немає помилки",
+    "style": "лише стиль",
+    "has_errors": "є помилки",
+    "no_errors": "без помилок",
+    "unavailable": "сервіс не відповів",
+    "budget": "вичерпано ліміт",
+    "saved": "збережено",
+    "updated": "оновлено",
+    "exists": "вже було",
+    "empty": "порожньо",
+    "done": "до кінця",
+    "good": "вірна відповідь",
+    "again": "невірна відповідь",
+    "start": "почато",
+    "returning": "почато після перерви",
+    "rules": "правила",
+    "group": "у чаті класу",
+    "reported": "звіт",
+    "commented": "з коментарем",
+    "skipped": "без коментаря",
+    "cancelled": "скасовано",
+    "undo": "скасовано",
+    "on": "увімкнено",
+    "off": "вимкнено",
+}
+# Here ok=0 is a wrong answer of the user, not a failure of the bot.
+ANSWERS = {("quiz", "good"), ("quiz", "again")}
+TASKS = {("reading", "done"), ("hearing", "done")}
 
 
 def is_admin(context: ContextTypes.DEFAULT_TYPE, uid: int) -> bool:
@@ -64,13 +101,22 @@ def format_report(report: dict, quality: list[dict], bugs: dict[str, int] | None
         lines += ["", "<b>По днях</b> (користувачі / дії):"]
         lines += [f"• {d['day']}: {d['users']} / {d['events']}" for d in report["daily"]]
     if report["by_event"]:
-        lines += ["", "<b>Дії</b> (кількість, помилки, сер. час):"]
+        lines += ["", "<b>Дії</b> (кількість, збої бота, сер. час):"]
         for e in report["by_event"]:
             name = EVENT_LABELS.get(e["event"], e["event"])
-            detail = f" · {e['detail']}" if e["detail"] else ""
-            failed = f", невдало {e['failed']}" if e["failed"] else ""
+            detail = f" · {DETAIL_LABELS.get(e['detail'], e['detail'])}" if e["detail"] else ""
+            kind = (e["event"], e["detail"])
+            if kind in TASKS:
+                failed = f", без жодної помилки {e['n'] - e['failed']}"
+            else:
+                failed = f", збоїв {e['failed']}" if e["failed"] and kind not in ANSWERS else ""
             avg = f", {e['avg_ms']} мс" if e["avg_ms"] else ""
             lines.append(f"• {esc(name)}{esc(detail)}: {e['n']}{failed}{avg}")
+    answers = {e["detail"]: e["n"] for e in report["by_event"] if (e["event"], e["detail"]) in ANSWERS}
+    if answers:
+        total = sum(answers.values())
+        right = answers.get("good", 0)
+        lines += ["", f"🎯 <b>Тренування:</b> вірно {right} з {total} ({_pct(right, total)})"]
     if report["sources"]:
         total = sum(s["n"] for s in report["sources"])
         lines += ["", "<b>Джерела перекладу:</b>"]

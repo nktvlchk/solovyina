@@ -5,6 +5,7 @@ import pytest
 
 from bot.handlers import admin, feedback
 from bot.handlers import translation as th
+from bot.storage.repositories import AnalyticsRepository
 from tests.conftest import FakeLLM, make_context, make_update
 
 
@@ -93,3 +94,23 @@ async def test_export_is_admin_only_and_pseudonymous(make_services):
     await admin.cmd_export_stats(update, make_context(svc))
     rows = list(csv.DictReader(io.StringIO(sent["data"])))
     assert rows[0]["event"] == "start" and "424242" not in sent["data"]
+
+
+def test_wrong_answers_are_not_failures_of_the_bot(make_services):
+    svc = make_services()
+    for ok in (True, True, True, False):
+        svc.analytics.track(1, "quiz", detail="good" if ok else "again", ok=ok)
+    svc.analytics.track(1, "reading", detail="done", ok=False)
+    svc.analytics.track(1, "hearing", detail="done", ok=True)
+    svc.analytics.track(1, "hearing", detail="unavailable", ok=False)
+    text = admin.format_report(svc.analytics.report(), [])
+    assert "вірно 3 з 4 (75%)" in text and "невірна відповідь: 1\n" in text
+    assert "читання B2 · до кінця: 1, без жодної помилки 0" in text
+    assert "аудіювання B2 · до кінця: 1, без жодної помилки 1" in text
+    assert text.count("збоїв") == 1 and "сервіс не відповів: 1, збоїв 1" in text
+
+
+def test_every_event_and_detail_in_use_has_a_name():
+    assert set(admin.EVENT_LABELS) >= AnalyticsRepository.EVENTS
+    unused = {"button", "changed", "command", "denied", "dictionary", "easy", "hard", "paused", "sent"}
+    assert AnalyticsRepository.DETAILS - unused <= set(admin.DETAIL_LABELS)
