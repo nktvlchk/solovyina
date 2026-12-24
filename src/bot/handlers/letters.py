@@ -11,12 +11,12 @@ import json
 import random
 import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
-from bot.handlers.correction import TYPE_LABELS, UNAVAILABLE_MESSAGES
-from bot.handlers.util import reply_html, services, track, user_id
+from bot.handlers.correction import GRADE_SCALE, UNAVAILABLE_MESSAGES, format_fix_list
+from bot.handlers.util import button, reply_html, services, track, user_id
 from bot.models.correction import Severity, Verdict
 from bot.services.correction import CheckUnavailable
 from bot.services.letters import (
@@ -41,20 +41,12 @@ MENU = (
     "завдання, побудова, правильність.\n\n"
     "На іспиті на всі три частини є 45 хвилин."
 )
-LEGEND = (
-    "A — майже в усьому добре, B — здебільшого так, C — здебільшого ні, D — зовсім ні. "
-    "Оцінює мовна модель, "
-    "вона може помилятися. На іспиті оцінюють люди."
-)
-
-
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
+LEGEND = f"{GRADE_SCALE} Оцінює мовна модель, вона може помилятися. На іспиті оцінюють люди."
 
 
 def menu_keyboard() -> InlineKeyboardMarkup:
-    rows = [[_button(part.button, f"lt:p:{part.id}")] for part in PARTS.values()]
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
+    rows = [[button(part.button, f"lt:p:{part.id}")] for part in PARTS.values()]
+    return InlineKeyboardMarkup([*rows, [button("⬅️ Назад", "ex:m")]])
 
 
 def format_task(task: Task) -> str:
@@ -97,8 +89,8 @@ async def on_letter_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             task = next_task(part_id, make_rng(), seen)
             _wait_for(update, context, task)
             rows = [
-                [_button("🔁 Інше завдання", f"lt:p:{part_id}:{task.id}")],
-                [_button("⬅️ Назад", "lt:m")],
+                [button("🔁 Інше завдання", f"lt:p:{part_id}:{task.id}")],
+                [button("⬅️ Назад", "lt:m")],
             ]
             await query.edit_message_text(
                 format_task(task), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows)
@@ -170,8 +162,8 @@ async def run_review(update: Update, context: ContextTypes.DEFAULT_TYPE, task: T
     errors = [fix.id for fix in fixes if fix.severity is Severity.ERROR]
     if errors:
         key = svc.text_cache.put(json.dumps(errors))
-        rows.append([_button(f"🗂 Додати в «Мої помилки» · {len(errors)}", f"lt:s:{key}")])
-    rows.append([_button("✏️ Переписати", f"lt:a:{task.id}"), _button("🎓 Нове завдання", "lt:n")])
+        rows.append([button(f"🗂 Додати в «Мої помилки» · {len(errors)}", f"lt:s:{key}")])
+    rows.append([button("✏️ Переписати", f"lt:a:{task.id}"), button("🎓 Нове завдання", "lt:n")])
     report = report_button(svc, update, "letter", text, "llm")
     if report is not None:
         rows.append([report])
@@ -219,14 +211,7 @@ def format_fixes(review: LetterReview) -> str:
     if not fixes:
         return "✅ <b>Помилок не знайдено.</b>"
     lines = ["✍️ <b>Виправлений текст</b>", esc(review.check.corrected_text), "", "<b>Головні виправлення</b>"]
-    for index, fix in enumerate(fixes, 1):
-        kind = TYPE_LABELS.get(fix.type.value, fix.type.value)
-        if fix.severity is Severity.SUGGESTION:
-            kind = f"порада, {kind}"
-        lines += [
-            f"{index}. <s>{esc_line(fix.original)}</s> → <b>{esc_line(fix.replacement)}</b> · <i>{kind}</i>",
-            esc_line(fix.explanation),
-        ]
+    lines += format_fix_list(fixes)
     return "\n".join(lines)
 
 

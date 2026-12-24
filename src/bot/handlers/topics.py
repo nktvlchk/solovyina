@@ -34,7 +34,16 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
-from bot.handlers.util import command_text, has_real_user, is_private, reply_html, services, track, user_id
+from bot.handlers.util import (
+    button,
+    command_text,
+    has_real_user,
+    is_private,
+    reply_html,
+    services,
+    track,
+    user_id,
+)
 from bot.services import grammar
 from bot.services.deck import DeckError, load_cards
 from bot.services.habits import format_week, is_returning, local_today, week_status
@@ -246,10 +255,6 @@ def _short(scope: Scope) -> str:
     return _name(Scope(scope.section, scope.path[-1:]))
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 async def _show(update: Update, text: str, *, markup=None, edit: bool = False) -> None:
     query = update.callback_query
     if edit and query is not None:
@@ -273,7 +278,7 @@ def _counted(scope: Scope, items: list[Item], stats: dict) -> str:
 
 def counted_button(scope: Scope, items: list[Item], stats: dict) -> InlineKeyboardButton:
     """A topic with its progress; a tap opens it."""
-    return _button(_counted(scope, items, stats), f"tq:o:{scope.id}")
+    return button(_counted(scope, items, stats), f"tq:o:{scope.id}")
 
 
 def _grid(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
@@ -308,9 +313,9 @@ async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit:
         if any(HOME[item.section] == name for item in everything):
             done, total = progress([item for item in found.items if HOME[item.section] == name], stats)
             count = f" · {done}/{total}" if total else ""
-            rows.append([_button(f"{_short(Scope(name))}{count}", f"tq:o:{Scope(name).id}")])
+            rows.append([button(f"{_short(Scope(name))}{count}", f"tq:o:{Scope(name).id}")])
     if len(rows) > 1:
-        rows.append([_button(_short(Scope()), f"tq:p:{Scope().id}")])
+        rows.append([button(_short(Scope()), f"tq:p:{Scope().id}")])
     lines = ["🎯 <b>Тренування</b>", "", *_intro(svc, uid, found)]
     await _show(update, "\n".join(lines), markup=InlineKeyboardMarkup(rows), edit=edit)
 
@@ -342,7 +347,7 @@ async def show_section(
     rows += _grid([counted_button(child, found.items, stats) for child in inner])
     pool = [item for item in found.items if lessons.has(item)]
     if pool:
-        rows.append([_button("🔀 Усе впереміш", f"tq:p:{lessons.id}")])
+        rows.append([button("🔀 Усе впереміш", f"tq:p:{lessons.id}")])
     lines = [f"{SECTIONS[name][0]} <b>{SECTIONS[name][1]}</b>", "", *_intro(svc, uid, found)]
     if pool:
         done, total = progress(pool, stats)
@@ -385,14 +390,14 @@ async def open_scope(update: Update, context: ContextTypes.DEFAULT_TYPE, scope: 
     actions = []
     if pool:
         text = "🔀 Усе впереміш" if inner else "▶️ Тренувати"
-        actions.append(_button(text, f"tq:p:{scope.id}"))
+        actions.append(button(text, f"tq:p:{scope.id}"))
     if rules and (scope.path or scope.section == OWN_MISTAKES):
         text = "📖 Переглянути" if scope.section == OWN_MISTAKES else "📖 Правила"
-        actions.append(_button(text, f"tq:k:{scope.id}:0"))
+        actions.append(button(text, f"tq:k:{scope.id}:0"))
     if actions:
         rows.append(actions)
     parent = Scope(scope.section, scope.path[:-1]) if scope.path else Scope(HOME[scope.section])
-    rows.append([_button("⬅️ Назад", f"tq:o:{parent.id}")])
+    rows.append([button("⬅️ Назад", f"tq:o:{parent.id}")])
     lines = [f"{SECTIONS[scope.section][0]} <b>{esc_line(_name(scope))}</b>"]
     if pool:
         done, total = progress(pool, stats)
@@ -505,14 +510,14 @@ async def read_rules(
     rows = []
     turn = []
     if page > 0:
-        turn.append(_button("◀️", f"tq:k:{scope.id}:{page - 1}"))
+        turn.append(button("◀️", f"tq:k:{scope.id}:{page - 1}"))
     if page < last:
-        turn.append(_button("▶️", f"tq:k:{scope.id}:{page + 1}"))
+        turn.append(button("▶️", f"tq:k:{scope.id}:{page + 1}"))
     if turn:
         rows.append(turn)
     if any(scope.has(item) for item in found.items):
-        rows.append([_button("🎯 Тренувати", f"tq:p:{scope.id}")])
-    rows.append([_button("⬅️ Назад", f"tq:o:{scope.id}")])
+        rows.append([button("🎯 Тренувати", f"tq:p:{scope.id}")])
+    rows.append([button("⬅️ Назад", f"tq:o:{scope.id}")])
     track(update, context, "topics", detail="rules")
     await _show(update, f"{head}\n\n{pages[page]}", markup=InlineKeyboardMarkup(rows), edit=True)
 
@@ -686,13 +691,13 @@ async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, session: d
     track(update, context, "quiz", detail="done")
     home = HOME.get(scope.section)  # None: everything mixed
     other = (
-        _button(f"{SECTIONS[home][0]} Інша тема", f"tq:m:{Scope(home).id}")
+        button(f"{SECTIONS[home][0]} Інша тема", f"tq:m:{Scope(home).id}")
         if home
-        else _button("📚 Інша тема", "tq:m")
+        else button("📚 Інша тема", "tq:m")
     )
-    rows = [[_button("🔁 Ще коло" if round_over else "▶️ Далі", "tq:r"), other]]
+    rows = [[button("🔁 Ще коло" if round_over else "▶️ Далі", "tq:r"), other]]
     if scope.section == GRAMMAR and scope.path:
-        rows.append([_button("📖 Правила", f"tq:k:{scope.id}:0")])
+        rows.append([button("📖 Правила", f"tq:k:{scope.id}:0")])
     await reply_html(update.effective_message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(rows))
 
 

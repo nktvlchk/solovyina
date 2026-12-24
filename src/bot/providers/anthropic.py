@@ -328,6 +328,11 @@ LETTER_TIMEOUT_SECONDS = 180.0
 _LANG_NAMES = {"uk": "Ukrainian", "ru": "Russian"}
 
 
+def _with_file(kind: str, media_type: str, data: bytes, text: str) -> list[dict]:
+    source = {"type": "base64", "media_type": media_type, "data": base64.b64encode(data).decode("ascii")}
+    return [{"type": kind, "source": source}, {"type": "text", "text": text}]
+
+
 class AnthropicProvider:
     name = "anthropic"
 
@@ -372,19 +377,23 @@ class AnthropicProvider:
             raise ProviderError(self.name, "empty response")
         return text
 
+    async def _strong_first(self, system: str, user: str | list, strong: dict, usual: dict) -> str:
+        """The stronger model, and the usual one if it does not answer."""
+        if self.lesson_model != self.model:
+            try:
+                return await self._ask(system, user, model=self.lesson_model, **strong)
+            except ProviderError:
+                logger.warning("the stronger model failed, trying the main model")
+        return await self._ask(system, user, **usual)
+
     async def _ask_careful(self, system: str, user: str, max_tokens: int) -> str:
         """The stronger model for a short text, the usual one if it does not answer.
 
         Newer models think before they answer, and thinking counts towards
         max_tokens: a small limit left no room for the answer itself."""
-        if self.lesson_model != self.model:
-            try:
-                return await self._ask(
-                    system, user, max_tokens=CAREFUL_MAX_TOKENS, model=self.lesson_model, effort="low"
-                )
-            except ProviderError:
-                logger.warning("careful model failed, trying the main model")
-        return await self._ask(system, user, max_tokens=max_tokens)
+        return await self._strong_first(
+            system, user, {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low"}, {"max_tokens": max_tokens}
+        )
 
     async def translate(self, text: str, source: str, target: str, careful: bool = False) -> str:
         prompt = (
@@ -430,33 +439,11 @@ class AnthropicProvider:
         text = "Read the image and explain the Ukrainian words on it."
         if caption:
             text += f"\n<caption>\n{caption}\n</caption>"
-        content = [
-            {
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": media_type,
-                    "data": base64.b64encode(image).decode("ascii"),
-                },
-            },
-            {"type": "text", "text": text},
-        ]
-        return await self._ask(IMAGE_SYSTEM, content, max_tokens=1400)
+        return await self._ask(IMAGE_SYSTEM, _with_file("image", media_type, image, text), max_tokens=1400)
 
     async def _ask_lesson(self, user: str | list, system: str = LESSON_SYSTEM) -> str:
-        try:
-            return await self._ask(
-                system,
-                user,
-                max_tokens=LESSON_MAX_TOKENS,
-                timeout=LESSON_TIMEOUT_SECONDS,
-                model=self.lesson_model,
-            )
-        except ProviderError:
-            if self.lesson_model == self.model:
-                raise
-            logger.warning("lesson model failed, trying the main model")
-            return await self._ask(system, user, max_tokens=LESSON_MAX_TOKENS, timeout=LESSON_TIMEOUT_SECONDS)
+        limits = {"max_tokens": LESSON_MAX_TOKENS, "timeout": LESSON_TIMEOUT_SECONDS}
+        return await self._strong_first(system, user, limits, limits)
 
     async def rewrite_notes(self, pairs: list[tuple[str, str]]) -> str:
         """New quiz hints for (word, note) pairs whose note gives the word away. Raw JSON."""
@@ -474,18 +461,7 @@ class AnthropicProvider:
         if caption:
             note += f"\n<caption>\n{caption}\n</caption>"
         note += _topics_note(topics)
-        content = [
-            {
-                "type": kind,
-                "source": {
-                    "type": "base64",
-                    "media_type": media_type,
-                    "data": base64.b64encode(data).decode("ascii"),
-                },
-            },
-            {"type": "text", "text": note},
-        ]
-        return await self._ask_lesson(content)
+        return await self._ask_lesson(_with_file(kind, media_type, data, note))
 
     async def check(self, text: str) -> str:
         return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200)

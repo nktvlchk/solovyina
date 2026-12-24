@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from bot.models.correction import CheckResult, ParseError, load_json_object, parse_check_response
+from bot.services.exam_tasks import pick_random
 
 GRADES = "ABCD"
 MAX_CHARS = 4000  # one Telegram message
@@ -200,8 +201,7 @@ def tasks_of(part_id: str) -> list[Task]:
 
 def next_task(part_id: str, rng, seen: str = "") -> Task:
     """A random task of the part, not the one on the screen now."""
-    pool = tasks_of(part_id)
-    return rng.choice([task for task in pool if task.id != seen] or pool)
+    return pick_random(tasks_of(part_id), rng, seen)
 
 
 def count_words(text: str) -> int:

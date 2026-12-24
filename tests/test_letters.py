@@ -245,6 +245,13 @@ async def test_a_bad_answer_goes_to_the_usual_model_and_a_failure_keeps_the_task
     svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
     review = await svc.correction.review_letter(1, FORMAL, LETTER)
     assert review.task.grade == "A" and llm.calls == ["letter-careful", "letter"]
+    models = {row["model"] for row in svc.db.query("SELECT model FROM corrections")}
+    assert models == {"fake-model"}  # the one that answered, not the one asked first
+    llm.letters = [answer()]
+    await svc.correction.review_letter(2, FORMAL, LETTER)
+    rows = svc.db.query("SELECT DISTINCT model FROM corrections WHERE user_id = 2")
+    assert [row["model"] for row in rows] == ["fake-strong"]
+    llm.letters = []
 
     ctx = make_context(svc)
     await lh.on_letter_callback(make_update(callback=f"lt:a:{FORMAL.id}"), ctx)

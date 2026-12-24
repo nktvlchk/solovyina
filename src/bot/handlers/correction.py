@@ -18,6 +18,8 @@ TYPE_LABELS = {
     "vocabulary": "слововживання",
     "style": "стиль",
 }
+# Under a graded text or talk: what the letters mean, as in the telc practice test.
+GRADE_SCALE = "A — майже в усьому добре, B — здебільшого так, C — здебільшого ні, D — зовсім ні."
 VERDICT_LABELS = {
     Verdict.ERROR: "✅ Це помилка",
     Verdict.NOT_ERROR: "❌ Тут немає помилки",
@@ -75,6 +77,20 @@ def format_correction(index: int, c: Correction) -> str:
         f"<s>{esc_line(c.original)}</s> → <b>{esc_line(c.replacement)}</b>\n"
         f"{esc(c.explanation)}"
     )
+
+
+def format_fix_list(fixes) -> list[str]:
+    """The short form, for a letter or a talk: all corrections in one message."""
+    lines = []
+    for index, fix in enumerate(fixes, 1):
+        kind = TYPE_LABELS.get(fix.type.value, fix.type.value)
+        if fix.severity is Severity.SUGGESTION:
+            kind = f"порада, {kind}"
+        lines += [
+            f"{index}. <s>{esc_line(fix.original)}</s> → <b>{esc_line(fix.replacement)}</b> · <i>{kind}</i>",
+            esc_line(fix.explanation),
+        ]
+    return lines
 
 
 async def cmd_check(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

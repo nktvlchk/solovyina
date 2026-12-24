@@ -7,12 +7,12 @@ deck, so only those who may see the deck get that button.
 
 from __future__ import annotations
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.handlers.speaking import available
 from bot.handlers.topics import counted_button, shelf
-from bot.handlers.util import reply_html, services, track, user_id
+from bot.handlers.util import button, reply_html, services, track, user_id
 from bot.services.topics import WORDS, Item, Scope
 
 # Topics of «Слова» that help with the writing and speaking parts.
@@ -30,10 +30,6 @@ WORDS_PAGE = (
 )
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 def word_scopes(items: list[Item]) -> list[Scope]:
     scopes = [Scope(WORDS, (name,)) for name in WORD_TOPICS]
     return [scope for scope in scopes if any(scope.has(item) for item in items)]
@@ -42,17 +38,17 @@ def word_scopes(items: list[Item]) -> list[Scope]:
 async def show_exam(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool = False) -> None:
     track(update, context, "exam")
     lines = ["🎓 <b>Іспит B2</b>", "", "Підготовка до telc Ukrainisch B2.", ""]
-    rows = [[_button("📰 Читання", "rd:m")], [_button("🎧 Аудіювання", "hr:m")]]
+    rows = [[button("📰 Читання", "rd:m")], [button("🎧 Аудіювання", "hr:m")]]
     lines += [READING, LISTENING]
     if services(context).correction.enabled:
         lines.append(WRITING)
-        rows.append([_button("✉️ Письмо", "lt:m")])
+        rows.append([button("✉️ Письмо", "lt:m")])
     if available(services(context)):
         lines.append(SPEAKING)
-        rows.append([_button("🎙 Говоріння", "sp:m")])
+        rows.append([button("🎙 Говоріння", "sp:m")])
     if word_scopes((await shelf(update, context)).items):
         lines.append(VOCABULARY)
-        rows.append([_button("📚 Слова для іспиту", "ex:w")])
+        rows.append([button("📚 Слова для іспиту", "ex:w")])
     await _send(update, "\n".join(lines), InlineKeyboardMarkup(rows), edit)
 
 
@@ -77,7 +73,7 @@ async def on_exam_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if scopes:
             stats = services(context).quiz_progress.stats(user_id(update))
             rows = [[counted_button(scope, items, stats)] for scope in scopes]
-            rows.append([_button("⬅️ Назад", "ex:m")])
+            rows.append([button("⬅️ Назад", "ex:m")])
             await _send(update, WORDS_PAGE, InlineKeyboardMarkup(rows), True)
             return
     await show_exam(update, context, edit=True)

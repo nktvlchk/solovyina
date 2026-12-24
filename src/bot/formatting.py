@@ -62,10 +62,15 @@ def _safe_cut(line: str, limit: int) -> int:
     return limit
 
 
+def plural(count: int, one: str, few: str, many: str) -> str:
+    """The form of a noun after a number: 1 слово, 2 слова, 5 слів."""
+    if count % 10 == 1 and count % 100 != 11:
+        return one
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return few
+    return many
+
+
 def points(count: int) -> str:
     """1 бал, 3 бали, 15 балів, 21 бал."""
-    if count % 10 == 1 and count % 100 != 11:
-        return f"{count} бал"
-    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
-        return f"{count} бали"
-    return f"{count} балів"
+    return f"{count} {plural(count, 'бал', 'бали', 'балів')}"

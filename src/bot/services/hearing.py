@@ -16,8 +16,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from bot.services.exam_tasks import pick_next
 from bot.services.hearing_texts import HOST, HOST_NAME, INTERVIEWS, NEWS
-from bot.services.reading import pick
 
 MINUTES = 20
 RIGHT, WRONG, EMPTY = "t", "f", "-"
@@ -100,7 +100,7 @@ def tasks_of(part_id: str) -> list[Task]:
 
 
 def next_task(part_id: str, stats: dict, seen: str = "") -> Task:
-    return pick(tasks_of(part_id), stats, seen)
+    return pick_next(tasks_of(part_id), stats, seen)
 
 
 def are_marks(task: Task, marks: str) -> bool:

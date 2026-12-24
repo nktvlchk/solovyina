@@ -12,13 +12,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardMarkup, Update
 from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line, points
-from bot.handlers.exam_task import edit_html, record_results, started_now
-from bot.handlers.util import reply_html, services, track, user_id
+from bot.handlers.exam_task import edit_html, record_results, show_menu, started_now
+from bot.handlers.util import button, reply_html, services, track, user_id
+from bot.services.exam_tasks import POINTS, is_done
 from bot.services.hearing import (
     EMPTY,
     MINUTES,
@@ -34,7 +35,6 @@ from bot.services.hearing import (
     tasks_of,
     unanswered,
 )
-from bot.services.reading import POINTS, is_done
 from bot.services.recorder import RecordingError
 
 MARKS = "hearing_marks"  # (attempt, marks) of the task on the screen
@@ -55,20 +55,16 @@ WAIT = "⏳ Готую запис. Перший раз це може зайня�
 FAILED = "⚠️ Не вдалося підготувати запис. Натисніть «🎧 Увімкнути запис» ще раз за хвилину."
 
 
-def _button(text: str, data: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text, callback_data=data)
-
-
 def menu_keyboard(stats: dict) -> InlineKeyboardMarkup:
     rows = []
     for part in PARTS.values():
         tasks = tasks_of(part.id)
         done = sum(is_done(task, stats) for task in tasks)
         rows.append(
-            [_button(f"{ICONS[part.id]} {part.id}. {part.title} · {done}/{len(tasks)}", f"hr:p:{part.id}")]
+            [button(f"{ICONS[part.id]} {part.id}. {part.title} · {done}/{len(tasks)}", f"hr:p:{part.id}")]
         )
-    rows.append([_button("🎙 Подкасти за темами", "ls:m")])
-    return InlineKeyboardMarkup([*rows, [_button("⬅️ Назад", "ex:m")]])
+    rows.append([button("🎙 Подкасти за темами", "ls:m")])
+    return InlineKeyboardMarkup([*rows, [button("⬅️ Назад", "ex:m")]])
 
 
 def _name(task: Task) -> str:
@@ -95,13 +91,13 @@ def format_task(task: Task, marks: str = "") -> str:
 
 def start_keyboard(task: Task, started: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        [[_button("🎧 Увімкнути запис", f"hr:l:{task.id}:{started}")], [_button("⬅️ Назад", "hr:m")]]
+        [[button("🎧 Увімкнути запис", f"hr:l:{task.id}:{started}")], [button("⬅️ Назад", "hr:m")]]
     )
 
 
 def answer_keyboard(task: Task, marks: str, started: str) -> InlineKeyboardMarkup:
     buttons = [
-        _button(
+        button(
             f"{'● ' if marks[number] == mark else ''}{number + 1} {ANSWERS[mark]}",
             f"hr:a:{task.id}:{number}{mark}:{marks}:{started}",
         )
@@ -110,7 +106,7 @@ def answer_keyboard(task: Task, marks: str, started: str) -> InlineKeyboardMarku
     ]
     wide = 2 if task.size <= 5 else 4  # one or two statements in a row
     rows = [buttons[at : at + wide] for at in range(0, len(buttons), wide)]
-    return InlineKeyboardMarkup([*rows, [_button("☑️ Перевірити", f"hr:c:{task.id}:{marks}:{started}")]])
+    return InlineKeyboardMarkup([*rows, [button("☑️ Перевірити", f"hr:c:{task.id}:{marks}:{started}")]])
 
 
 def format_result(task: Task, marks: str) -> str:
@@ -132,12 +128,12 @@ def format_result(task: Task, marks: str) -> str:
 
 
 def result_keyboard(task: Task) -> InlineKeyboardMarkup:
-    row = [_button("🔁 Ще варіант", f"hr:p:{task.part.id}:{task.id}")]
+    row = [button("🔁 Ще варіант", f"hr:p:{task.part.id}:{task.id}")]
     following = PARTS.get(str(int(task.part.id) + 1))
     if following:
-        row.append(_button(f"▶️ Частина {following.id}", f"hr:p:{following.id}"))
+        row.append(button(f"▶️ Частина {following.id}", f"hr:p:{following.id}"))
     return InlineKeyboardMarkup(
-        [[_button("📄 Текст запису", f"hr:v:{task.id}")], row, [_button("🎧 Усі частини", "hr:n")]]
+        [[button("📄 Текст запису", f"hr:v:{task.id}")], row, [button("🎧 Усі частини", "hr:n")]]
     )
 
 
@@ -156,11 +152,7 @@ async def cmd_listen(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 async def _menu(update: Update, context: ContextTypes.DEFAULT_TYPE, *, edit: bool) -> None:
-    markup = menu_keyboard(services(context).quiz_progress.stats(user_id(update)))
-    if edit:
-        await edit_html(update, MENU, markup)
-    else:
-        await reply_html(update.effective_message, MENU, reply_markup=markup)
+    await show_menu(update, context, MENU, menu_keyboard, edit=edit)
 
 
 async def on_hearing_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
