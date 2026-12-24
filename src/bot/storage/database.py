@@ -234,6 +234,7 @@ class Database:
         try:
             with self._lock:
                 self._conn.backup(target)
+            target.execute("VACUUM")  # rows deleted long ago do not travel into the copy
             target.execute("PRAGMA journal_mode = DELETE")  # one file, no -wal next to it
         finally:
             target.close()

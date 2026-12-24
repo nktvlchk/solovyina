@@ -1,15 +1,23 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from bot import __version__
 from bot.handlers.modes import modes_keyboard
 from bot.handlers.speaking import available
 from bot.handlers.util import reply_html, services, track, user_id
-from bot.storage.backup import forget_user
+from bot.providers.base import ProviderError
+from bot.storage.backup import KEEP_DAYS, forget_user
 from bot.storage.database import Database
 from bot.storage.repositories import AnalyticsRepository, PrivacyRepository
+
+logger = logging.getLogger(__name__)
 
 PROJECT_URL = "https://github.com/nktvlchk/solovyina"
 
@@ -144,7 +152,8 @@ async def cmd_privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "• журнал дій для покращення бота: яка функція, джерело, час відповіді, оцінки — "
         "під псевдонімом, без вашого Telegram ID і без текстів повідомлень;\n"
         "• агреговані лічильники;\n"
-        "• щоденна копія всіх цих даних на тому самому сервері, 7 днів "
+        "• щоденна копія всіх цих даних на тому самому сервері"
+        f"{' і в закритому сховищі того ж хостингу (Railway)' if svc.offsite else ''}, {KEEP_DAYS} днів "
         "(/delete_my_data стирає ваші дані і з копій).\n\n"
         "<b>Що НЕ зберігається:</b> ім'я, username, історія повідомлень, "
         f"фото і підписи до них{', голосові' if speaking else ''}.\n\n"
@@ -198,6 +207,26 @@ def _delete_from_copy(copy: Database, uid: int) -> None:
     AnalyticsRepository(copy).delete_user(uid)
 
 
+async def _delete_from_copies(svc, query, uid: int) -> bool:
+    """False if the copies in the bucket could not be reached."""
+
+    def delete(copy: Database) -> None:
+        _delete_from_copy(copy, uid)
+
+    if svc.offsite:  # up to a week of files to fetch and send back
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text("⏳ Видаляю, зокрема з резервних копій…")
+    async with svc.backup_lock:
+        await asyncio.to_thread(forget_user, svc.db.path, delete)
+        if svc.offsite:
+            try:
+                await svc.offsite.forget_user(delete)
+            except (ProviderError, OSError) as exc:
+                logger.warning("a user is not deleted from the copies in the bucket: %s", type(exc).__name__)
+                return False
+    return True
+
+
 async def on_delete_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -205,12 +234,19 @@ async def on_delete_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text("Скасовано. Нічого не видалено.")
         return
     svc = services(context)
-    counts = svc.privacy.delete_user(user_id(update))
+    uid = user_id(update)
+    counts = svc.privacy.delete_user(uid)
     if svc.analytics is not None:
-        counts["events"] = svc.analytics.delete_user(user_id(update))
-    forget_user(svc.db.path, lambda copy: _delete_from_copy(copy, user_id(update)))
+        counts["events"] = svc.analytics.delete_user(uid)
     context.user_data.clear()
     total = sum(counts.values())
+    if not await _delete_from_copies(svc, query, uid):
+        await query.edit_message_text(
+            f"⚠️ Видалено записів: {total}. Але до резервних копій у сховищі зараз не дістатися. "
+            f"Спробуйте /delete_my_data ще раз трохи згодом. Якщо ні — за {KEEP_DAYS} днів "
+            "ці копії видаляться самі."
+        )
+        return
     await query.edit_message_text(
         f"✅ Видалено записів: {total}. Агреговані лічильники не містять ваших даних."
     )

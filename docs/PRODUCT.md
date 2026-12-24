@@ -27,7 +27,9 @@ The question we answer is not «what does it mean» but «how would a native spe
 
 ## Not doing
 
-A full course, a voice tutor, a score for pronunciation, a replacement for a teacher or a translator, a chat about anything.
+For now: a full course, a voice tutor, a score for pronunciation.
+
+And the bot is not a replacement for a teacher or a translator, and not a chat about anything.
 
 ## How we know it works
 
