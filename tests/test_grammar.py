@@ -587,15 +587,12 @@ async def test_twenty_exercises_go_round_in_eights_without_repeats(make_services
     assert len(seen) == len(set(seen)) == 20
 
 
-async def test_outsiders_do_not_see_the_class_grammar(make_services):
+async def test_someone_outside_the_class_reads_and_practises_grammar(make_services):
     _svc, ctx = _class_ctx(make_services, status="left")
-    menu = make_update("/topics", user_id=77)
-    await topics.cmd_topics(menu, ctx)
-    assert "Поки що порожньо" in menu.effective_message.sent[-1]["text"]
     rules = await _tap(ctx, f"tq:k:{DATIVE.id}:0", user_id=77)
-    assert "Давальний відмінок" not in str(rules.callback_query.edited_text)
+    assert "Давальний відмінок" in rules.callback_query.edited_text[-1]
     await _tap(ctx, f"tq:p:{DATIVE.id}", user_id=77)
-    assert topics.SESSION not in ctx.user_data
+    assert topics.SESSION in ctx.user_data
 
 
 async def test_quiz_in_the_class_chat_by_case(make_services):

@@ -351,30 +351,21 @@ async def test_another_topic_after_a_session_is_of_the_same_kind(make_services):
     assert page.effective_message.sent[-1]["text"].startswith("📚 <b>Слова</b>")
 
 
-async def test_class_members_get_in_and_others_do_not(make_services):
-    svc = _svc(make_services, DRIP_CHAT_ID="-100500")
-    outsider = make_update("/topics", user_id=2)
+async def test_the_class_deck_is_open_to_everyone(make_services):
     bot = FakeBot(status="left")
-    ctx = _ctx(svc, bot)
-    await topics.cmd_topics(outsider, ctx)
-    assert "Поки що порожньо" in outsider.effective_message.sent[-1]["text"]
-    member = make_update("/topics", user_id=3)
-    await topics.cmd_topics(member, _ctx(svc, FakeBot(status="member")))
-    assert "Граматика" in str(_labels(member.effective_message.sent[-1]["reply_markup"]))
-    # The answer is cached: no second getChatMember call for the outsider.
-    await topics.cmd_topics(make_update("/topics", user_id=2), ctx)
-    assert bot.member_checks == 1
-    # A button copied from a classmate's menu does not open the class deck either.
-    tap = await _tap(ctx, f"tq:p:{MEDICINE.id}", user_id=2)
-    assert topics.SESSION not in ctx.user_data
-    assert "#медицина" not in str(tap.callback_query.edited_text)
+    ctx = _ctx(_svc(make_services, DRIP_CHAT_ID="-100500"), bot)
+    stranger = make_update("/topics", user_id=2)
+    await topics.cmd_topics(stranger, ctx)
+    assert "Граматика" in str(_labels(stranger.effective_message.sent[-1]["reply_markup"]))
+    await _tap(ctx, f"tq:p:{MEDICINE.id}", user_id=2)
+    assert topics.SESSION in ctx.user_data
+    assert bot.member_checks == 0
 
 
-async def test_without_class_chat_only_admins(make_services):
-    svc = _svc(make_services)
+async def test_the_deck_is_open_without_a_class_chat(make_services):
     update = make_update("/topics", user_id=2)
-    await topics.cmd_topics(update, _ctx(svc, FakeBot(status="member")))
-    assert "Поки що порожньо" in update.effective_message.sent[-1]["text"]
+    await topics.cmd_topics(update, _ctx(_svc(make_services)))
+    assert "Граматика" in str(_labels(update.effective_message.sent[-1]["reply_markup"]))
 
 
 async def test_full_session_records_progress_and_ends_with_a_summary(make_services):

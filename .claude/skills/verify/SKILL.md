@@ -21,8 +21,7 @@ python scripts/chat.py /start "🎓 Іспит B2" "tap:Читання" "tap:1."
 | To check | Command |
 |---|---|
 | words and translation without a model | `python scripts/chat.py собака` |
-| class topics | `python scripts/chat.py --deck docs/deck.example.md --member /grammar /words` |
-| the same from outside the class | the same without `--member`: no class topics |
+| class topics | `python scripts/chat.py --deck docs/deck.example.md /grammar /words` |
 | admin commands | `python scripts/chat.py --admin /stats /bugs` |
 | a group chat | `python scripts/chat.py --group "звичайний текст" "/tr собака"`: the first gets no reply |
 | a model answer | `python scripts/chat.py --says answer.json "/check Я ходив в магазін."` |

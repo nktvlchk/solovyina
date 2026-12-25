@@ -11,9 +11,7 @@ Two pages, each with a button on the keyboard:
 /topics, the link from the class chat and the menus of older versions open a
 short menu with both.
 
-The class deck holds the teacher's material, so its sections are shown to
-admins, teachers and members of the class chat (DRIP_CHAT_ID) only. Membership
-is checked with getChatMember and cached in memory.
+The class deck is open to everyone in a private chat: the owner's decision.
 
 /quiz in the class chat posts one anonymous quiz poll there, and only when
 someone asks: the bot never writes into the class chat on its own.
@@ -24,13 +22,12 @@ from __future__ import annotations
 import logging
 import random
 import secrets
-import time
 from dataclasses import dataclass, field
 from datetime import timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode, PollType
-from telegram.error import BadRequest, TelegramError
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
@@ -83,8 +80,6 @@ TWO_COLUMNS_FROM = 9
 RULES_PER_PAGE = 4
 PAGE_SIZE = 1200  # a grammar section's rule: about one phone screen a page
 PAGE_PIECE = 3000  # a longer part is split; Telegram allows 4096 with the header and tags
-MEMBER_TTL = 6 * 3600
-NOT_MEMBER_TTL = 10 * 60
 HISTORY_DAYS = 400  # enough practice days for the week streak
 
 # A new Random per session; tests replace this to get a fixed order.
@@ -168,37 +163,6 @@ def mark_practice(svc, uid: int) -> bool:
         return False
 
 
-async def is_classmate(bot, svc, uid: int, cache: dict) -> bool:
-    """Admins, teachers and members of the class chat may see the class deck."""
-    if uid in svc.settings.admin_ids or uid in svc.settings.teacher_ids:
-        return True
-    chat_id = svc.settings.drip_chat_id
-    if not chat_id or bot is None or not uid:
-        return False
-    now = time.monotonic()
-    hit = cache.get(uid)
-    if hit is not None and now - hit[1] < (MEMBER_TTL if hit[0] else NOT_MEMBER_TTL):
-        return hit[0]
-    try:
-        member = await bot.get_chat_member(int(chat_id), uid)
-    except TelegramError as exc:
-        logger.info("class membership check failed: %s", type(exc).__name__)
-        allowed = False
-    else:
-        status = str(getattr(member, "status", ""))
-        allowed = status in {"creator", "administrator", "member"} or (
-            status == "restricted" and bool(getattr(member, "is_member", False))
-        )
-    cache[uid] = (allowed, now)
-    return allowed
-
-
-async def can_use(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Whether this user may see the class deck."""
-    cache = context.application.bot_data.setdefault("class_members", {})
-    return await is_classmate(getattr(context, "bot", None), services(context), user_id(update), cache)
-
-
 @dataclass
 class Shelf:
     """Everything this user can practise and read right now."""
@@ -225,7 +189,7 @@ async def shelf(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Shelf:
     own = own_items(svc, user_id(update))
     result = Shelf(own, [item for item in own if isinstance(item, RuleItem)])
     cache = deck_cache(svc)
-    if cache is None or not await can_use(update, context):
+    if cache is None:
         return result
     try:
         result.items = [*await cache.items(), *own]
@@ -709,7 +673,7 @@ async def start_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     svc = services(context)
     cache = deck_cache(svc)
     scope = Scope()
-    if cache is not None and await can_use(update, context):
+    if cache is not None:
         try:
             fresh = recent_topics(await cache.cards() or [], _today(svc))
             items = [item for item in await cache.items() if fresh and item.topic == fresh[0]]

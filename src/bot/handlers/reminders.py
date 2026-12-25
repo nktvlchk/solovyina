@@ -24,7 +24,7 @@ from telegram.error import Forbidden, TelegramError
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc_line
-from bot.handlers.topics import deck_cache, is_classmate
+from bot.handlers.topics import deck_cache
 from bot.handlers.util import reply_html, services, track, user_id
 from bot.services.habits import WEEKLY_GOAL, format_week, week_start, week_status
 from bot.services.topics import recent_topics
@@ -101,8 +101,7 @@ async def run_reminders(bot, svc, now: datetime | None = None) -> int:
             continue
         if fresh is None:
             fresh = await _fresh_topics(svc, today)
-        named = fresh if fresh and await is_classmate(bot, svc, reminder.user_id, {}) else []
-        text = reminder_text(named, format_week(week_status(days, today)))
+        text = reminder_text(fresh, format_week(week_status(days, today)))
         svc.reminders.mark_sent(reminder.user_id, today, decision.ignored)
         if await _send(bot, svc, reminder.user_id, text, START_MARKUP):
             sent += 1
