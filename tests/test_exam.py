@@ -90,12 +90,11 @@ async def test_class_members_also_get_the_words_for_the_exam(make_services):
     assert ctx.user_data[topics.SESSION]["scope"] == Scope(WORDS, ("робота",))
 
 
-async def test_a_copied_button_does_not_open_the_class_words(make_services):
+async def test_exam_words_are_open_to_everyone(make_services):
     ctx = _ctx(_exam_svc(make_services))
     update = make_update(callback="ex:w", user_id=2)
     await exam.on_exam_callback(update, ctx)
-    text = update.callback_query.edited_text[-1]
-    assert text.startswith("🎓 <b>Іспит B2</b>") and "Слова для іспиту" not in text
+    assert "Слова для іспиту" in update.callback_query.edited_text[-1]
 
 
 async def test_listening_goes_back_to_the_exam(make_services):

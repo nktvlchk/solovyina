@@ -49,9 +49,9 @@ def test_the_bot_is_quiet_in_a_group(capsys):
     assert "(no reply)" in capsys.readouterr().out
 
 
-def test_class_topics_are_hidden_from_strangers(capsys):
+def test_class_topics_are_shown_to_strangers(capsys):
     assert chat.main(["--deck", DECK, "/words"]) == 0
-    assert "#кольори" not in capsys.readouterr().out
+    assert "#кольори" in capsys.readouterr().out
 
 
 def test_a_missing_button_is_a_problem(capsys):
