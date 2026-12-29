@@ -8,7 +8,7 @@ on:
       models:
         description: "Models, separated by a space. After @: how much to think (none, low, high, max)"
         required: true
-        default: "deepseek-ai/DeepSeek-V4.1-Flash-1017@none deepseek-ai/DeepSeek-V4.1-Flash-1017@low deepseek-ai/DeepSeek-V4.1-Flash-1017@high"
+        default: "deepseek-ai/DeepSeek-V4.1-Flash-1017@none deepseek-ai/DeepSeek-V4.1-Flash-1017@low"
       prompt:
         description: "Instruction: a draft from scripts/check_prompts, or the one of the bot"
         type: choice
