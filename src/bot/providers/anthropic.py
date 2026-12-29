@@ -15,7 +15,7 @@ from bot.providers.base import ProviderError
 
 logger = logging.getLogger(__name__)
 
-CHECK_PROMPT_VERSION = "check-v7"
+CHECK_PROMPT_VERSION = "check-v10"
 TRANSLATE_PROMPT_VERSION = "translate-v4"
 EXPLAIN_PROMPT_VERSION = "explain-v2"
 IMAGE_PROMPT_VERSION = "image-v1"
@@ -54,8 +54,7 @@ Return ONLY a JSON object, no markdown, with this schema:
       "replacement": "<fixed fragment>",
       "type": "spelling|grammar|calque|punctuation|vocabulary|style",
       "severity": "error|suggestion",
-      "explanation": "<one short sentence in Ukrainian>",
-      "confidence": <number 0..1>
+      "explanation": "<one short sentence in Ukrainian>"
     }
   ]
 }
@@ -64,12 +63,39 @@ Rules:
 - severity "error" only for objective violations of the current Ukrainian norm (orthography 2019, grammar, case government, clear calques from Russian).
 - Purely stylistic preferences are type "style", severity "suggestion".
 - If the text is correct, return "corrections": [] and corrected_text equal to the input. Do not invent corrections.
+- Work in two passes. First go word by word: check the spelling of every word and the ending of every noun, adjective and verb against the word it belongs to, even when the meaning is clear at once. A singular next to a plural and -и instead of -і are easy to read past. Then read the sentences for case, government and Russian words.
 - List every mistake you find, one correction each, the most important first. Do not leave any out.
 - "original" must be copied verbatim from the text; if it occurs more than once, add a neighbouring word.
-- Write every explanation in Ukrainian only, never in Russian. Name the rule precisely and correctly (e.g. "наказовий спосіб", "чергування у/в", "кличний відмінок"); do not guess grammar terms.
+- Write every explanation in Ukrainian only, never in Russian. Name the rule precisely and correctly (e.g. "наказовий спосіб", "родовий відмінок", "кличний відмінок"); do not guess grammar terms.
 - Write corrected_text in Ukrainian. If the input is in Russian, translate it into natural Ukrainian in corrected_text and add one correction of type "vocabulary" explaining that the text was in Russian.
+- у / в, і / й, з / із / зі, все / усе are a matter of euphony, not a mistake: leave them as they are.
+- This is a chat message: leave alone "..", ")", a missing full stop at the end of a line and the order of words.
+- Never change the meaning. If the phrase is correct in one of its readings, that is the reading the author meant.
+- Never replace a correct word with a more "literary" synonym: «знаходиться» is not a mistake, do not turn it into «перебуває».
+- "-" or "–" typed instead of "—" is normal in chat: leave it. Keep the author's quotation marks and dialogue formatting.
+- If you are not sure something is a mistake, do not mark it as "error".
+- Often read past: after два, три, чотири the noun is in the nominative plural (три долари, not «три долара»); a verb that asks for the genitive (потребувати чого, бракувати чого), the dative (заважати кому) or the instrumental (цікавитися чим).
+- Every change in corrected_text must be in corrections, and the other way round. Use Cyrillic letters only.
 """
     + CORRECTION_RULES
+    + """
+
+Examples.
+<text>
+Вчора був в магазині з сестрою. Вона купила нови чоботи, а потім допомогла мене вибрати куртку..
+</text>
+{"corrected_text": "Вчора був в магазині з сестрою. Вона купила нові чоботи, а потім допомогла мені вибрати куртку..", "corrections": [{"original": "нови", "replacement": "нові", "type": "spelling", "severity": "error", "explanation": "Які чоботи? — нові. У множині прикметник має закінчення -і."}, {"original": "допомогла мене", "replacement": "допомогла мені", "type": "grammar", "severity": "error", "explanation": "Допомогти кому? — мені. Тут давальний відмінок."}]}
+Here «був в магазині» and «..» are left as they are.
+
+<text>
+Купила чотири стільця на кухню, інструкція зрозуміла. Але потребую твою допомогу, бо самій їх не зібрати. Приходь у суботу, спечу пиріг з вишнями!
+</text>
+{"corrected_text": "Купила чотири стільці на кухню, інструкція зрозуміла. Але потребую твоєї допомоги, бо самій їх не зібрати. Приходь у суботу, спечу пиріг з вишнями!", "corrections": [{"original": "чотири стільця", "replacement": "чотири стільці", "type": "grammar", "severity": "error", "explanation": "Після «два», «три», «чотири» — називний відмінок множини: стільці."}, {"original": "потребую твою допомогу", "replacement": "потребую твоєї допомоги", "type": "grammar", "severity": "error", "explanation": "Потребувати чого? — допомоги. Тут родовий відмінок."}]}
+
+<text>
+Сьогодні вже тепліше, ніж вчора.. Гуляли в парку - бачили білку)
+</text>
+{"corrected_text": "Сьогодні вже тепліше, ніж вчора.. Гуляли в парку - бачили білку)", "corrections": []}"""
 )
 
 TRANSLATE_SYSTEM = """You translate between Ukrainian and Russian.

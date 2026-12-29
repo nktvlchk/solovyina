@@ -42,9 +42,9 @@ def no_pause(monkeypatch):
 
 
 def test_the_texts_are_what_they_say():
-    assert [len(ev.SETS[name]) for name in ("texts", "sentences", "all")] == [13, 140, 153]
-    assert sum(len(case.mistakes) for case in ev.TEXTS) == 45
-    assert len({case.text for case in ev.SETS["all"]}) == 153
+    assert [len(ev.SETS[name]) for name in ("texts", "sentences", "all")] == [16, 140, 156]
+    assert sum(len(case.mistakes) for case in ev.TEXTS) == 54
+    assert len({case.text for case in ev.SETS["all"]}) == 156
     for case in ev.TEXTS:
         for wrong, right in case.mistakes:
             assert case.text.count(wrong) == 1, wrong
@@ -54,7 +54,7 @@ def test_the_texts_are_what_they_say():
 async def test_a_perfect_model_finds_everything_and_spoils_nothing():
     result = await ev.evaluate(Model(), ev.SETS["all"], 2, "", ev.Result("m"))
     assert result.notes == []
-    assert result.found == result.mistakes == 2 * (45 + 70)
+    assert result.found == result.mistakes == 2 * (54 + 70)
     assert result.spoiled == result.failed == 0
 
 
@@ -136,7 +136,7 @@ async def test_every_model_gets_every_instruction(monkeypatch, capsys):
     args = ev.arguments(["--prompt", "check-v8,check-v9", "--runs", "1", "--", "a/b@low", "a/b@none"])
     assert await ev.main(args, {}) == 0
     assert [len(set(model.asked)) for model in made] == [1, 1, 1, 1] and len({m.asked[0] for m in made}) == 2
-    assert capsys.readouterr().out.count("| 45 з 45 (100%) |") == 4
+    assert capsys.readouterr().out.count("| 54 з 54 (100%) |") == 4
 
 
 # ---------------------------------------------------------------- the provider

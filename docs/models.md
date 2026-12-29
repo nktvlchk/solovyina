@@ -60,12 +60,30 @@ from Nebius Token Factory, with a different amount of thinking, and several inst
 «Evaluate the text check» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
 for Claude and `NEBIUS_API_KEY` for the open models, which cost more to run.
 
-- `scripts/check_texts.py`: 8 whole texts with 45 mistakes and 5 without any. Sentences with one mistake each
+- `scripts/check_texts.py`: 10 whole texts with 54 mistakes and 6 without any. Sentences with one mistake each
   (`compare_examples.py`) did not show that the bot stopped after three corrections.
 - `scripts/check_prompts/`: drafts of the instruction. The bot does not read them; the one that wins goes into
   `CHECK_SYSTEM` with a new version.
 - The texts were written by Claude and have not been read by a native speaker. The program does not see whether an
   explanation is right.
 
+Haiku 5.5, 29.12.2026. The first three lines are the first set of 45 mistakes, once; the last two are the set as it is
+now, twice.
+
+| Instruction | Found | Right things called a mistake | Usual answer |
+|---|---|---|---|
+| check-v7 | 36 of 45 | 7 | 5.3 s |
+| check-v8 | 35 of 45 | 0 | 4.3 s |
+| check-v9 | 36 of 45 | 0 | 4.8 s |
+| check-v9 | 96 of 108 | 1 | 3.9 s |
+| check-v10 | 97 of 108 | 0 | 3.8 s |
+
+- v8 and v9 stopped the quibbles: у / в, уже / вже, «..», a hyphen for a dash, plain quotation marks. Two corrections the
+  program had counted against them were right, the example allowed them.
+- v10 adds numerals, government and two examples. It does not find noticeably more than v9: the choice between them is
+  a matter of one mistake. The bot has v10.
+- Still missed: «болить спину», «вболівати за нами», «який вистачить», now and then «два гола», «три тижня».
+
 By hand in the playground, 29.12.2026, one text with nine mistakes, twice: DeepSeek V4.1 Flash 1017 found all nine both
-times but took 22 to 94 seconds. Whether it stays as good with less thinking is what the evaluation is for.
+times but took 22 to 94 seconds. Haiku found all nine in the same
+text with every instruction, in 4 to 5 seconds, so there is no reason to change the model for now.
