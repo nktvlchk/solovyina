@@ -60,7 +60,7 @@ from Nebius Token Factory, with a different amount of thinking, and several inst
 «Evaluate the text check» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
 for Claude and `NEBIUS_API_KEY` for the open models, which cost more to run.
 
-- `scripts/check_texts.py`: 8 whole texts with 45 mistakes and 5 without any. Sentences with one mistake each
+- `scripts/check_texts.py`: 10 whole texts with 54 mistakes and 6 without any. Sentences with one mistake each
   (`compare_examples.py`) did not show that the bot stopped after three corrections.
 - `scripts/check_prompts/`: drafts of the instruction. The bot does not read them; the one that wins goes into
   `CHECK_SYSTEM` with a new version.
