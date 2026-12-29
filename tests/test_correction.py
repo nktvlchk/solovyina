@@ -173,27 +173,25 @@ def _fix(original, replacement):
 
 
 def test_corrected_text_is_built_from_the_listed_fixes():
-    text = "Вона недостатно сувора. Фільми традиційни, а вовк в лісі."
-    fixes = [_fix("недостатно", "недостатньо"), _fix("традиційни", "традиційні"), _fix("в", "у")]
+    text = "Суп недостатно солоний. Огірки свіжи, а вовк в лісі."
+    fixes = [_fix("недостатно", "недостатньо"), _fix("свіжи", "свіжі"), _fix("в", "у")]
     # the model's own full version keeps one mistake and brings in another
-    raw = _resp(fixes, corrected="Вона недостаточно сувора. Фільми традиційни, а вовк у лісі.")
+    raw = _resp(fixes, corrected="Суп недостаточно солоний. Огірки свіжи, а вовк у лісі.")
     result = parse_short_check(raw, text)
-    assert result.corrected_text == "Вона недостатньо сувора. Фільми традиційні, а вовк у лісі."
+    assert result.corrected_text == "Суп недостатньо солоний. Огірки свіжі, а вовк у лісі."
 
 
 def test_five_mistakes_are_all_fixed():
-    text = "Дурслі мили, як порося. Хочу дознатися про фільми традиційни. Герої-дитини."
+    text = "Сусіди добри, як янгол. Хочу получити книжки цікави. Друзі-лікар."
     pairs = [
-        ("мили", "милі"),
-        ("порося", "поросята"),
-        ("дознатися", "дізнатися"),
-        ("традиційни", "традиційні"),
-        ("дитини", "діти"),
+        ("добри", "добрі"),
+        ("янгол", "янголи"),
+        ("получити", "отримати"),
+        ("цікави", "цікаві"),
+        ("лікар", "лікарі"),
     ]
     result = parse_short_check(_resp([_fix(a, b) for a, b in pairs]), text)
-    assert (
-        result.corrected_text == "Дурслі милі, як поросята. Хочу дізнатися про фільми традиційні. Герої-діти."
-    )
+    assert result.corrected_text == "Сусіди добрі, як янголи. Хочу отримати книжки цікаві. Друзі-лікарі."
     assert len(result.corrections) == 5
 
 
