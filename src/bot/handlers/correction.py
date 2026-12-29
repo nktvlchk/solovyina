@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import time
+from datetime import timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import RetryAfter
 from telegram.ext import ContextTypes
 
 from bot.formatting import esc, esc_line
@@ -93,6 +96,16 @@ def format_fix_list(fixes) -> list[str]:
     return lines
 
 
+async def _send_patiently(message, text: str, markup) -> None:
+    """A long list of fixes can hit Telegram's flood limit: wait as told and go on."""
+    try:
+        await reply_html(message, text, reply_markup=markup)
+    except RetryAfter as exc:
+        wait = exc.retry_after
+        await asyncio.sleep(wait.total_seconds() if isinstance(wait, timedelta) else wait)
+        await reply_html(message, text, reply_markup=markup)
+
+
 async def cmd_check(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     svc = services(context)
     if not svc.correction.enabled:
@@ -170,6 +183,4 @@ async def run_check(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     markup = InlineKeyboardMarkup(rows) if rows else None
     await reply_html(message, format_summary(result), reply_markup=markup)
     for i, correction in enumerate(result.corrections, 1):
-        await reply_html(
-            message, format_correction(i, correction), reply_markup=feedback_keyboard(correction.id)
-        )
+        await _send_patiently(message, format_correction(i, correction), feedback_keyboard(correction.id))

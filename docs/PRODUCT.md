@@ -16,7 +16,7 @@ The question we answer is not «what does it mean» but «how would a native spe
    know is not shown. «Not checked by a native speaker» and «may be wrong» are said to the user, not only in the docs.
 3. **A false correction is worse than a missed one.** A learner believes the bot. «No mistakes» is a good answer, style is
    never called an error, and parallel forms (учневі / учню) are both right.
-4. **Every correction with a reason.** Up to eight, the most important first. The corrected text is the user's own text with the listed fixes.
+4. **Every correction with a reason.** «Перевір мене» lists all the mistakes it finds, the most important first; the exam tasks up to eight. The corrected text is the user's own text with the listed fixes.
 5. **Facts from data, wording from the model.** Dictionary, stress and answer keys come from files. The model is for
    what needs understanding.
 6. **Practice is short and kind.** One tap, at most eight questions, a clear end. A missed week does not burn the streak,

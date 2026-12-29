@@ -10,8 +10,6 @@ from enum import StrEnum
 
 from bot.language import Lang, detect_language
 
-MAX_CORRECTIONS = 8  # «Перевір мене»; the exam tasks set their own limit
-
 
 class CorrectionType(StrEnum):
     SPELLING = "spelling"
@@ -95,9 +93,9 @@ def load_json_object(raw: str) -> dict:
     return data
 
 
-def parse_check_response(raw: str, source_text: str, limit: int = MAX_CORRECTIONS) -> CheckResult:
+def parse_check_response(raw: str, source_text: str, limit: int | None = None) -> CheckResult:
     """Validate model JSON. Drops corrections that are not grounded in the
-    user's text or that change nothing; caps the number of explanations."""
+    user's text or that change nothing; a `limit` caps the number of explanations."""
     data = load_json_object(raw)
 
     corrected = data.get("corrected_text")

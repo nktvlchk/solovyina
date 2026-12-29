@@ -1,10 +1,10 @@
 import json
 
 import pytest
+from telegram.error import RetryAfter
 
 from bot.handlers import correction as ch
 from bot.models.correction import (
-    MAX_CORRECTIONS,
     ParseError,
     Severity,
     parse_check_response,
@@ -57,7 +57,7 @@ def test_noop_correction_dropped():
     assert parse_check_response(_resp([item]), TEXT).corrections == ()
 
 
-def test_max_corrections_and_errors_first():
+def test_all_corrections_kept_and_errors_first():
     items = [
         {**GOOD, "original": "Я", "replacement": "я", "type": "style", "severity": "suggestion"},
         {**GOOD, "original": "ходив", "replacement": "ходив би"},
@@ -70,8 +70,8 @@ def test_max_corrections_and_errors_first():
         for w in ("і", "молоко", "ходив в", "в магазін", "купив молоко")
     ]
     result = parse_check_response(_resp(items), TEXT)
-    assert len(result.corrections) == MAX_CORRECTIONS == 8
-    assert all(c.severity is Severity.ERROR for c in result.corrections[:6])
+    assert len(result.corrections) == 10
+    assert all(c.severity is Severity.ERROR for c in result.corrections[:8])
 
 
 def test_fenced_json_accepted():
@@ -165,7 +165,7 @@ def test_check_prompt_requires_ukrainian_explanations():
 
     assert "in Ukrainian only, never in Russian" in CHECK_SYSTEM
     assert "in Russian>" not in CHECK_SYSTEM
-    assert CHECK_PROMPT_VERSION == "check-v6"
+    assert CHECK_PROMPT_VERSION == "check-v7"
 
 
 def _fix(original, replacement):
@@ -203,3 +203,27 @@ def test_russian_text_keeps_the_translation_of_the_model():
         parse_short_check(raw, "Что это такое? Я не знаю, объясни.").corrected_text
         == "Що це таке? Я не знаю."
     )
+
+
+async def test_a_flood_limit_does_not_cut_the_list(make_services, monkeypatch):
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr(ch.asyncio, "sleep", sleep)
+    svc = make_services(llm=FakeLLM(check=_resp([GOOD])), ANTHROPIC_API_KEY="k")
+    update = make_update()
+    reply = update.effective_message.reply_text
+    failed = []
+
+    async def flaky(text, **kwargs):
+        if "Помилка</b>" in text and not failed:
+            failed.append(True)
+            raise RetryAfter(3)
+        return await reply(text, **kwargs)
+
+    update.effective_message.reply_text = flaky
+    await ch.run_check(update, make_context(svc), TEXT)
+    assert len(waited) == 1
+    assert "магазин" in update.effective_message.sent[-1]["text"]
