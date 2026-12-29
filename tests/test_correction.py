@@ -154,6 +154,18 @@ def test_every_correcting_prompt_knows_what_a_calque_is():
     assert all(CORRECTION_RULES in prompt for prompt in (CHECK_SYSTEM, LETTER_SYSTEM, SPEECH_SYSTEM))
 
 
+def test_the_examples_in_the_check_prompt_follow_its_own_rules():
+    from bot.providers.anthropic import CHECK_SYSTEM
+
+    _, *examples = CHECK_SYSTEM.split("<text>\n")
+    examples = [part for part in examples if "</text>\n{" in part]
+    assert len(examples) == 3
+    for example in examples:
+        text, answer = example.split("\n</text>\n")
+        answer = answer.split("\n")[0]
+        assert parse_short_check(answer, text).corrected_text == json.loads(answer)["corrected_text"]
+
+
 def test_both_exam_prompts_use_the_same_scale():
     from bot.providers.anthropic import GRADE_SCALE, LETTER_SYSTEM, SPEECH_SYSTEM
 
@@ -165,7 +177,7 @@ def test_check_prompt_requires_ukrainian_explanations():
 
     assert "in Ukrainian only, never in Russian" in CHECK_SYSTEM
     assert "in Russian>" not in CHECK_SYSTEM
-    assert CHECK_PROMPT_VERSION == "check-v7"
+    assert CHECK_PROMPT_VERSION == "check-v10"
 
 
 def _fix(original, replacement):

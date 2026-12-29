@@ -12,7 +12,7 @@ on:
       prompt:
         description: "Instruction: a draft from scripts/check_prompts, or the one of the bot"
         type: choice
-        options: [bot, "check-v9,check-v10", check-v10, check-v9, check-v8]
+        options: [bot, "bot,check-v9", check-v9, check-v8]
         default: bot
       texts:
         description: "texts: 16 whole texts. sentences: 140 short ones. all: both"
