@@ -84,6 +84,21 @@ now, twice.
   a matter of one mistake. The bot has v10.
 - Still missed: «болить спину», «вболівати за нами», «який вистачить», now and then «два гола», «три тижня».
 
-By hand in the playground, 29.12.2026, one text with nine mistakes, twice: DeepSeek V4.1 Flash 1017 found all nine both
-times but took 22 to 94 seconds. Haiku found all nine in the same
-text with every instruction, in 4 to 5 seconds, so there is no reason to change the model for now.
+Five models by hand, 29.12.2026: two texts with nine mistakes each. Text A is a real message, so only the numbers are
+here; text B is invented. A pair of numbers is two runs. The time is from the playground for the open models and from
+the API for Haiku.
+
+| Model | Text A, check-v7 | Called a mistake for nothing in A | Text B | Usual answer |
+|---|---|---|---|---|
+| DeepSeek V4.1 Flash 1017 | 8 of 9 | 0 | 9 and 9 of 9 | 22 to 94 s |
+| GLM-5.3-Flash | 8 of 9 | 2 | 8 and 8 of 9 | 37 to 94 s |
+| Haiku 5.5 | 5 of 9 | 0 | 9 of 9 | 3 to 5 s |
+| Kimi K3.1 Pro | 5 of 9 | 2 | not tried | not measured |
+| Nemotron 3.5 Super VL | 4 of 9 | 2 | not tried | not measured |
+
+- With check-v10 Haiku finds 6 of 9 in text A, in the running bot, once. The open models were not tried with v10.
+- Text B: the open models had check-v8, Haiku had v7, v8 and v9 and found all nine with each.
+- On the real message DeepSeek and GLM were stronger than Haiku, on the invented one Haiku was level with DeepSeek. Two
+  texts are too few to say more.
+- Haiku stays because of the time: nobody waits a minute in a chat. DeepSeek with less thinking
+  (`reasoning_effort`) was not tried: it may be faster, and that could change the choice.
