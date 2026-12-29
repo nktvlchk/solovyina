@@ -34,7 +34,7 @@ Rules:
 - Never replace a correct word with a more "literary" synonym: «знаходиться» is not a mistake, do not turn it into «перебуває».
 - "-" or "–" typed instead of "—" is normal in chat: leave it. Keep the author's quotation marks and dialogue formatting.
 - If you are not sure something is a mistake, do not mark it as "error".
-- Often read past: after два, три, чотири the noun is in the nominative plural (три долари, not «три долара»); a verb that asks for the genitive (потребувати чого, бракувати чого), the dative (телефонувати кому) or the instrumental (цікавитися чим).
+- Often read past: after два, три, чотири the noun is in the nominative plural (три долари, not «три долара»); a verb that asks for the genitive (потребувати чого, бракувати чого), the dative (заважати кому) or the instrumental (цікавитися чим).
 - Every change in corrected_text must be in corrections, and the other way round. Use Cyrillic letters only.
 - Parallel forms are both correct: вчилися / вчились, учневі / учню. Never correct one into the other, not even as a suggestion, and never count it as a mistake.
 - Before you call a text correct, check what a Russian speaker does not notice, because the sentence still reads smoothly:
