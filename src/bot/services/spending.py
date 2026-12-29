@@ -1,7 +1,8 @@
 """What the model calls cost: tokens are counted by the provider, priced here.
 
 The prices are of 24.12.2026, dollars per million tokens (input, output), from
-platform.claude.com/docs/en/about-claude/pricing. A model that is not on the
+platform.claude.com/docs/en/about-claude/pricing; those of the open models are of
+29.12.2026, from the catalogue of Nebius Token Factory. A model that is not on the
 list is counted without a price, never with a guess.
 """
 
@@ -14,6 +15,9 @@ PRICES = {
     "claude-haiku-5-5": (0.1, 0.5),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-sonnet-5-6": (2.0, 10.0),
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast": (0.6, 2.4),  # before the one whose name it begins with
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": (0.3, 1.2),
+    "zai-org/GLM-5.3-Flash": (0.15, 0.5),
 }
 PREFIX = "tokens."
 KINDS = {

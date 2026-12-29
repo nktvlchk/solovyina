@@ -51,3 +51,20 @@ What came out of it:
 - the stress in «Поясни слово» comes from the dictionary, which has all 12 right;
 - still missed by the new one: «вибачаюся», «на українській мові», «приведу приклад», «скільки зараз часу»,
   «у випадку пожежі». For the next version of the instruction, with new examples to test it.
+
+## The text check on its own
+
+`scripts/evaluate_check.py` counts how well a model checks a text: how many mistakes it finds (recall), how many of its
+corrections are to the point (precision), how long it takes and what it costs. It takes models of Claude and open ones
+from Nebius Token Factory, with a different amount of thinking, and several instructions at once. On GitHub: Actions →
+«Evaluate the text check» → «Run workflow». It needs the secret `NEBIUS_API_KEY`, and `ANTHROPIC_API_KEY` for Claude.
+
+- `scripts/check_texts.py`: 8 whole texts with 45 mistakes and 5 without any. Sentences with one mistake each
+  (`compare_examples.py`) did not show that the bot stopped after three corrections.
+- `scripts/check_prompts/`: drafts of the instruction. The bot does not read them; the one that wins goes into
+  `CHECK_SYSTEM` with a new version.
+- The texts were written by Claude and have not been read by a native speaker. The program does not see whether an
+  explanation is right.
+
+By hand in the playground, 29.12.2026, one text with nine mistakes, twice: DeepSeek V4.1 Flash 1017 found all nine both
+times but took 22 to 94 seconds. Whether it stays as good with less thinking is what the evaluation is for.

@@ -505,7 +505,7 @@ class AnthropicProvider:
         note += _topics_note(topics)
         return await self._ask_lesson(_with_file(kind, media_type, data, note))
 
-    async def check(self, text: str) -> str:
+    async def check(self, text: str, system: str = CHECK_SYSTEM) -> str:
         return await self._ask(
-            CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=8000, timeout=90.0, kind="check"
+            system, f"<text>\n{text}\n</text>", max_tokens=8000, timeout=90.0, kind="check"
         )

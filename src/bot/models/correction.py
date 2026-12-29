@@ -156,7 +156,7 @@ def parse_check_response(raw: str, source_text: str, limit: int | None = None) -
     return CheckResult(corrected_text=corrected_text[:4000], corrections=tuple(corrections))
 
 
-def _find(text: str, fragment: str, taken: list[tuple[int, int]]) -> tuple[int, int] | None:
+def find_fragment(text: str, fragment: str, taken: list[tuple[int, int]]) -> tuple[int, int] | None:
     """The first free place of the fragment: as whole words if there is one, else anywhere."""
     escaped = re.escape(fragment)
     before = r"(?<![\w'’ʼ])" if fragment[0].isalnum() else ""
@@ -175,7 +175,7 @@ def apply_corrections(text: str, corrections: tuple[Correction, ...]) -> str:
     taken: list[tuple[int, int]] = []
     edits: list[tuple[int, int, str]] = []
     for fix in corrections:
-        span = _find(text, fix.original, taken)
+        span = find_fragment(text, fix.original, taken)
         if span is None:
             continue
         start, end = span

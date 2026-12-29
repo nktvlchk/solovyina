@@ -35,7 +35,8 @@ The aim is to be strict where it matters and not to add ceremony elsewhere: this
 ## Accepted
 
 - The owner can read 🐞 reports with their text: the user presses the button for that, and `/privacy` says so.
-- Telegram, Anthropic, ElevenLabs, Google, MyMemory and Wiktionary see what is sent to them.
+- Telegram, Anthropic, ElevenLabs, Google, MyMemory and Wiktionary see what is sent to them. Nebius Token Factory gets
+  only our own examples, from `scripts/evaluate_check.py`.
 - The database is not encrypted separately: access to Railway is access to the data. The daily copies are on the same volume and,
   if `BACKUP_BUCKET` is set, in a private bucket of the same project, also not encrypted separately.
 - Limits per user are in memory and start again after a restart; the daily limits for everyone are in the database.
