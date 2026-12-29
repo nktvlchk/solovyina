@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 
-from bot.models.correction import CheckResult, ParseError, parse_check_response
+from bot.models.correction import CheckResult, ParseError, parse_short_check
 from bot.providers.anthropic import CHECK_PROMPT_VERSION, LETTER_PROMPT_VERSION, SPEECH_PROMPT_VERSION
 from bot.providers.base import ProviderError
 from bot.services.letters import LetterReview, Task, parse_letter_review, task_prompt
@@ -59,7 +59,7 @@ class CorrectionService:
             raise CheckUnavailable("provider") from None
         self.metrics.incr("source.llm", int((time.monotonic() - started) * 1000))
         try:
-            result = parse_check_response(raw, text)
+            result = parse_short_check(raw, text)
         except ParseError as exc:
             logger.warning("check: model output rejected (%s)", exc)
             self.metrics.incr("provider_error.llm_parse")
