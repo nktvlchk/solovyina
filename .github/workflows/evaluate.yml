@@ -1,14 +1,14 @@
 name: Evaluate the text check
 
 # Paid: started only by hand, by a person who can write to the repository.
-# Needs the secret NEBIUS_API_KEY; ANTHROPIC_API_KEY only for models of Claude.
+# Needs the secret ANTHROPIC_API_KEY for models of Claude, NEBIUS_API_KEY for the open ones.
 on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Models, separated by a space. After @: how much to think (none, low, high, max)"
+        description: "Models, separated by a space. An open one: deepseek-ai/DeepSeek-V4.1-Flash-1017@low (dearer)"
         required: true
-        default: "deepseek-ai/DeepSeek-V4.1-Flash-1017@none deepseek-ai/DeepSeek-V4.1-Flash-1017@low"
+        default: "claude-haiku-5-5"
       prompt:
         description: "Instruction: a draft from scripts/check_prompts, or the one of the bot"
         type: choice

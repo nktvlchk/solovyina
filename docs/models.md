@@ -57,7 +57,8 @@ What came out of it:
 `scripts/evaluate_check.py` counts how well a model checks a text: how many mistakes it finds (recall), how many of its
 corrections are to the point (precision), how long it takes and what it costs. It takes models of Claude and open ones
 from Nebius Token Factory, with a different amount of thinking, and several instructions at once. On GitHub: Actions →
-«Evaluate the text check» → «Run workflow». It needs the secret `NEBIUS_API_KEY`, and `ANTHROPIC_API_KEY` for Claude.
+«Evaluate the text check» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
+for Claude and `NEBIUS_API_KEY` for the open models, which cost more to run.
 
 - `scripts/check_texts.py`: 8 whole texts with 45 mistakes and 5 without any. Sentences with one mistake each
   (`compare_examples.py`) did not show that the bot stopped after three corrections.

@@ -89,11 +89,16 @@ async def test_an_unreadable_answer_is_a_failure():
     assert result.failed == 1 and result.found == 0 and result.mistakes == 2
 
 
-async def test_a_wrong_key_is_not_tried_again_but_a_busy_server_is():
-    wrong_key, busy = Model(error="HTTP 401"), Model(error="HTTP 429")
-    result = await ev.evaluate(wrong_key, ev.TEXTS, 1, "", ev.Result("m"))
-    assert len(wrong_key.asked) <= ev.AT_ONCE and result.dead == "HTTP 401"
-    assert "не відповідає: HTTP 401" in ev.report([result], "texts", 1)
+@pytest.mark.parametrize("reason", ["HTTP 401", "HTTP 402", "AuthenticationError"])
+async def test_a_wrong_key_is_not_tried_again(reason):
+    model = Model(error=reason)
+    result = await ev.evaluate(model, ev.TEXTS, 1, "", ev.Result("m"))
+    assert len(model.asked) <= ev.AT_ONCE and result.dead == reason
+    assert f"не відповідає: {reason}" in ev.report([result], "texts", 1)
+
+
+async def test_a_busy_server_is_asked_again():
+    busy = Model(error="HTTP 429")
     await ev.evaluate(busy, (CASE,), 1, "", ev.Result("m"))
     assert len(busy.asked) == ev.TRIES
 

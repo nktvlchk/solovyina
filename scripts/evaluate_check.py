@@ -42,7 +42,8 @@ PROMPTS = Path(__file__).resolve().parent / "check_prompts"  # drafts; the bot d
 AT_ONCE = 4  # requests to one model at a time
 TRIES = 4
 PAUSE_SECONDS = 20  # after a refused request, most likely the limit per minute
-_HOPELESS = re.compile(r"HTTP 4(?!29|08)\d\d")  # a wrong key or name: another try will not help
+# A wrong key or name: another try will not help. Token Factory gives a status, Anthropic a class.
+_HOPELESS = re.compile(r"HTTP 4(?!29|08)\d\d|(Authentication|PermissionDenied|NotFound|BadRequest)Error")
 
 
 @dataclass(frozen=True)
