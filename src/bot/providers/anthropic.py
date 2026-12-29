@@ -15,7 +15,7 @@ from bot.providers.base import ProviderError
 
 logger = logging.getLogger(__name__)
 
-CHECK_PROMPT_VERSION = "check-v5"
+CHECK_PROMPT_VERSION = "check-v6"
 TRANSLATE_PROMPT_VERSION = "translate-v4"
 EXPLAIN_PROMPT_VERSION = "explain-v2"
 IMAGE_PROMPT_VERSION = "image-v1"
@@ -64,8 +64,8 @@ Rules:
 - severity "error" only for objective violations of the current Ukrainian norm (orthography 2019, grammar, case government, clear calques from Russian).
 - Purely stylistic preferences are type "style", severity "suggestion".
 - If the text is correct, return "corrections": [] and corrected_text equal to the input. Do not invent corrections.
-- At most 3 corrections, the most important first.
-- "original" must be copied verbatim from the text.
+- List every mistake you find, one correction each, the most important first, at most 8.
+- "original" must be copied verbatim from the text; if it occurs more than once, add a neighbouring word.
 - Write every explanation in Ukrainian only, never in Russian. Name the rule precisely and correctly (e.g. "наказовий спосіб", "чергування у/в", "кличний відмінок"); do not guess grammar terms.
 - Write corrected_text in Ukrainian. If the input is in Russian, translate it into natural Ukrainian in corrected_text and add one correction of type "vocabulary" explaining that the text was in Russian.
 """
@@ -506,4 +506,4 @@ class AnthropicProvider:
         return await self._ask_lesson(_with_file(kind, media_type, data, note))
 
     async def check(self, text: str) -> str:
-        return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=1200, kind="check")
+        return await self._ask(CHECK_SYSTEM, f"<text>\n{text}\n</text>", max_tokens=3000, kind="check")

@@ -3,7 +3,13 @@ import json
 import pytest
 
 from bot.handlers import correction as ch
-from bot.models.correction import MAX_CORRECTIONS, ParseError, Severity, parse_check_response
+from bot.models.correction import (
+    MAX_CORRECTIONS,
+    ParseError,
+    Severity,
+    parse_check_response,
+    parse_short_check,
+)
 from tests.conftest import FakeLLM, make_context, make_update
 
 TEXT = "Я ходив в магазін і купив молоко."
@@ -59,9 +65,13 @@ def test_max_corrections_and_errors_first():
         GOOD,
         {**GOOD, "original": "купив", "replacement": "придбав", "type": "style"},
     ]
+    items += [
+        {**GOOD, "original": w, "replacement": w + "!"}
+        for w in ("і", "молоко", "ходив в", "в магазін", "купив молоко")
+    ]
     result = parse_check_response(_resp(items), TEXT)
-    assert len(result.corrections) == MAX_CORRECTIONS
-    assert all(c.severity is Severity.ERROR for c in result.corrections)
+    assert len(result.corrections) == MAX_CORRECTIONS == 8
+    assert all(c.severity is Severity.ERROR for c in result.corrections[:6])
 
 
 def test_fenced_json_accepted():
@@ -155,4 +165,41 @@ def test_check_prompt_requires_ukrainian_explanations():
 
     assert "in Ukrainian only, never in Russian" in CHECK_SYSTEM
     assert "in Russian>" not in CHECK_SYSTEM
-    assert CHECK_PROMPT_VERSION == "check-v5"
+    assert CHECK_PROMPT_VERSION == "check-v6"
+
+
+def _fix(original, replacement):
+    return {**GOOD, "original": original, "replacement": replacement}
+
+
+def test_corrected_text_is_built_from_the_listed_fixes():
+    text = "Вона недостатно сувора. Фільми традиційни, а вовк в лісі."
+    fixes = [_fix("недостатно", "недостатньо"), _fix("традиційни", "традиційні"), _fix("в", "у")]
+    # the model's own full version keeps one mistake and brings in another
+    raw = _resp(fixes, corrected="Вона недостаточно сувора. Фільми традиційни, а вовк у лісі.")
+    result = parse_short_check(raw, text)
+    assert result.corrected_text == "Вона недостатньо сувора. Фільми традиційні, а вовк у лісі."
+
+
+def test_five_mistakes_are_all_fixed():
+    text = "Дурслі мили, як порося. Хочу дознатися про фільми традиційни. Герої-дитини."
+    pairs = [
+        ("мили", "милі"),
+        ("порося", "поросята"),
+        ("дознатися", "дізнатися"),
+        ("традиційни", "традиційні"),
+        ("дитини", "діти"),
+    ]
+    result = parse_short_check(_resp([_fix(a, b) for a, b in pairs]), text)
+    assert (
+        result.corrected_text == "Дурслі милі, як поросята. Хочу дізнатися про фільми традиційні. Герої-діти."
+    )
+    assert len(result.corrections) == 5
+
+
+def test_russian_text_keeps_the_translation_of_the_model():
+    raw = _resp([_fix("Что это такое", "Що це таке")], corrected="Що це таке? Я не знаю.")
+    assert (
+        parse_short_check(raw, "Что это такое? Я не знаю, объясни.").corrected_text
+        == "Що це таке? Я не знаю."
+    )

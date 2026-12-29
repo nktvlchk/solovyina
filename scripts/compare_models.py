@@ -26,7 +26,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from scripts import compare_examples as data
 
-from bot.models.correction import ParseError, Severity, parse_check_response
+from bot.models.correction import ParseError, Severity, parse_short_check
 from bot.providers.base import ProviderError
 from bot.services.spending import cost, dollars
 from bot.services.translation import _parse_auto
@@ -65,7 +65,7 @@ def _has(text: str, options: tuple[str, ...]) -> bool:
 
 
 def judge_wrong(raw: str, sentence: str, wrong: str, right: tuple[str, ...]) -> str | None:
-    corrected = parse_check_response(raw, sentence).corrected_text
+    corrected = parse_short_check(raw, sentence).corrected_text
     if _has(corrected, right) and not _has(f"{corrected} ", (wrong,)):
         return None
     return "not noticed" if corrected == sentence else corrected
@@ -73,7 +73,7 @@ def judge_wrong(raw: str, sentence: str, wrong: str, right: tuple[str, ...]) -> 
 
 def judge_right(raw: str, sentence: str) -> str | None:
     """Advice on style is allowed, a «mistake» is not."""
-    fixes = parse_check_response(raw, sentence).corrections
+    fixes = parse_short_check(raw, sentence).corrections
     errors = [fix for fix in fixes if fix.severity is Severity.ERROR]
     return "; ".join(f"{fix.original} → {fix.replacement}" for fix in errors) or None
 

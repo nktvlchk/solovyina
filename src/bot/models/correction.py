@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import re
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
-MAX_CORRECTIONS = 3
+from bot.language import Lang, detect_language
+
+MAX_CORRECTIONS = 8  # «Перевір мене»; the exam tasks set their own limit
 
 
 class CorrectionType(StrEnum):
@@ -154,3 +156,48 @@ def parse_check_response(raw: str, source_text: str, limit: int = MAX_CORRECTION
     corrections = corrections[:limit]
     corrected_text = corrected.strip() if corrections else source_text.strip()
     return CheckResult(corrected_text=corrected_text[:4000], corrections=tuple(corrections))
+
+
+def _find(text: str, fragment: str, taken: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """The first free place of the fragment: as whole words if there is one, else anywhere."""
+    escaped = re.escape(fragment)
+    before = r"(?<![\w'’ʼ])" if fragment[0].isalnum() else ""
+    after = r"(?![\w'’ʼ])" if fragment[-1].isalnum() else ""
+    for pattern in (before + escaped + after, escaped):
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            start, end = match.span()
+            if all(end <= a or start >= b for a, b in taken):
+                return start, end
+    return None
+
+
+def apply_corrections(text: str, corrections: tuple[Correction, ...]) -> str:
+    """The user's own text with exactly the listed fixes. The model's full version is
+    not trusted: it has left in mistakes it explained and brought in new ones."""
+    taken: list[tuple[int, int]] = []
+    edits: list[tuple[int, int, str]] = []
+    for fix in corrections:
+        span = _find(text, fix.original, taken)
+        if span is None:
+            continue
+        start, end = span
+        new = fix.replacement
+        if new and text[start].isupper() and fix.original[0].islower() and new[0].islower():
+            new = new[0].upper() + new[1:]
+        if not new and start and text[start - 1] == " ":
+            start -= 1
+        taken.append((start, end))
+        edits.append((start, end, new))
+    for start, end, new in sorted(edits, reverse=True):
+        text = text[:start] + new + text[end:]
+    return text
+
+
+def parse_short_check(raw: str, source_text: str) -> CheckResult:
+    """«Перевір мене»: the corrected version is built here from the listed fixes.
+    A Russian text is the exception: the model translates it as a whole."""
+    result = parse_check_response(raw, source_text)
+    if not result.corrections or detect_language(source_text).lang is Lang.RU:
+        return result
+    corrected = apply_corrections(source_text.strip(), result.corrections)
+    return replace(result, corrected_text=corrected[:4000])
