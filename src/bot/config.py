@@ -153,7 +153,8 @@ class Settings:
     store_raw_text: bool = False
     log_level: str = "INFO"
     llm_model: str = "claude-haiku-5-5"
-    # Handouts (photos, PDFs) are read by a stronger model; everything else stays on llm_model.
+    # A stronger model translates, reads handouts (photos, PDFs), grades letters and talks;
+    # everything else stays on llm_model.
     llm_lesson_model: str = "claude-sonnet-5-5"
     llm_daily_limit: int = 500
     llm_user_daily_limit: int = 60

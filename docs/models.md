@@ -1,7 +1,8 @@
 # Which model does what, and why
 
-The usual model (`LLM_MODEL`) translates phrases, checks short texts, explains words and reads photos.
-The stronger one (`LLM_LESSON_MODEL`) grades letters and talks, reads lesson handouts and translates single words.
+The usual model (`LLM_MODEL`) checks short texts, explains words and reads photos.
+The stronger one (`LLM_LESSON_MODEL`) translates, grades letters and talks and reads lesson handouts. Until 30.12.2026 it
+translated only up to four words, and the usual one the rest.
 
 ## Round 1, 24.12.2026
 
@@ -113,12 +114,12 @@ texts: `translations`.
 - When: before the translation gets another model or another instruction, twice, with the old one and with the new one.
   Without a change the numbers stay about the same, so there is no need to run it every week. A changed instruction is
   tried on its branch: choose the branch in «Run workflow».
-- The texts go as in the bot: up to four words to the stronger model, the rest to the usual one. The table names who
+- The texts go as in the bot: to the stronger model, and to the usual one if it does not answer. The table names who
   answered, so a stronger model that fails and is replaced by the usual one does not go unnoticed.
 - Why a new set: the usual model had 19 or 20 of the 20 old phrases right, and 6 of the 12 old words are in the
   dictionary, so the bot never asks a model about them. The single words here are not in it, and a test keeps it so.
-- Another stronger model is named after «+»: `claude-haiku-5-5+claude-opus-5-6`. Opus alone, as something to measure
-  against: `claude-opus-5-6+claude-opus-5-6`. It costs six times as much, so once in a while, not every time.
+- Another model to translate with is named after «+»: `claude-haiku-5-5+claude-opus-5-6`. Opus costs twice as much as
+  Sonnet: something to measure against once in a while, not every time.
 - What it does not see: a mistake other than the one the example is about, a clumsy sentence, the answers of the
   dictionary and of Wiktionary. The examples were written by Claude and have not been read by a native speaker.
 - A good translation counted as wrong is a mistake of the set: add its wording to the example.
@@ -126,7 +127,7 @@ texts: `translations`.
 
 30.12.2026, one run each, instruction auto-translate-v3:
 
-| | As in the bot: Haiku 5.5, short texts Sonnet 5.5 | Sonnet 5.5 for everything | Opus 5.6 for everything |
+| | As the bot was: Haiku 5.5, short texts Sonnet 5.5 | Sonnet 5.5 for everything | Opus 5.6 for everything |
 |---|---|---|---|
 | right, of 60 | 54 (53 before one good wording was added to the set) | 57 | 59 |
 | longer texts, of 43 | 38 | 42 | 42 |
@@ -147,3 +148,6 @@ texts: `translations`.
 - Government, set phrases and negation: all right with all three. Rare words: 13, 12 and 14 of 14. Sonnet misspelt «на
   ощупь» both times and once gave a narrower word for «ковзанка».
 - One run each: a difference of one or two examples means nothing.
+
+What came out of it: all translations go to the stronger model. A translation costs about $0.0014 there, the answer comes
+as fast, and Opus was no better on the longer texts. If Sonnet does not answer, Haiku does, as before.

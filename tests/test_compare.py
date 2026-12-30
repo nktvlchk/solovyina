@@ -147,6 +147,14 @@ async def test_a_model_that_thinks_anyway_gets_room_for_it(model):
     assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
 
 
+async def test_stats_tell_long_translations_from_short_ones():
+    kinds = []
+    provider, _ = _provider(NEW, count=lambda kind, model, *_: kinds.append((kind, model)))
+    await provider.translate_auto("слово", careful=True)
+    await provider.translate("одне два три чотири п'ять", "uk", "ru", careful=True)
+    assert kinds == [("word", "claude-sonnet-5-5"), ("translate", "claude-sonnet-5-5")]
+
+
 async def test_handouts_are_read_with_the_usual_effort_of_the_stronger_model():
     """They have room to think: less of it would only make the cards worse."""
     for usual in (NEW, "claude-sonnet-5-5"):  # two models, or one for everything

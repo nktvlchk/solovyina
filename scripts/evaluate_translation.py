@@ -10,10 +10,10 @@ or press «Run workflow» in Actions → «Evaluate texts and translations» on 
 and choose the texts «translations». To try another instruction, change it on a
 branch and choose that branch there.
 
-The texts go the way they go in the bot: up to four words to the stronger model,
-longer ones to the usual one, and once more if the answer is unusable. Another
-stronger model is named after «+»: claude-haiku-5-5+claude-sonnet-5-6. One model
-for everything: claude-opus-5-6+claude-opus-5-6.
+The texts go the way they go in the bot: to the stronger model, to the usual one if
+it does not answer, and once more if the answer is unusable. Another stronger model
+is named after «+»: claude-haiku-5-5+claude-sonnet-5-6. To see how the usual one
+translates, name it twice: claude-haiku-5-5+claude-haiku-5-5.
 
 The answer is compared with the known one by the program: no model judges another
 one. So it sees only the mistake an example is about, not a clumsy sentence. The
