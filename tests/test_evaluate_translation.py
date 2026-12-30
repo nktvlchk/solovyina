@@ -84,6 +84,36 @@ def test_an_option_is_the_beginning_of_a_word(text, option, found):
     assert ev._has(ev.plain(text), option) is found
 
 
+@pytest.mark.parametrize(
+    ("text", "answer", "good"),
+    [
+        ("Переведи деньги на карту до вечера.", "Переказуй гроші на картку до вечора.", True),
+        ("навпомацки", "наощупь", False),  # a real word, but not how it is spelt
+    ],
+)
+def test_answers_of_the_first_run(text, answer, good):
+    assert ev.is_right(answer, KNOWN[text].example) is good
+
+
+async def test_an_echo_is_asked_again_and_counted():
+    """The model repeats the text instead of translating it, as Haiku did in the first run."""
+    case = KNOWN["Тут у вас дуже затишно."]
+    result = ev.Result(USUAL)
+    model = Model(result)
+
+    async def echo(text, careful=False):
+        return answer(Direction.RU_UK, text)
+
+    model.translate_auto = echo
+    model.translate = lambda *_, **__: _right(case)
+    await ev.evaluate(model, 1, result, (case,))
+    assert result.again() == 1 and sum(result.right.values()) == 1
+
+
+async def _right(case):
+    return case.example.right
+
+
 async def test_a_perfect_model_gets_everything():
     result = ev.Result(USUAL)
     await ev.evaluate(Model(result), 2, result)
@@ -147,11 +177,13 @@ async def test_the_report(monkeypatch, capsys):
     text = capsys.readouterr().out
     short = sum(len(example.split()) <= 4 for example in KNOWN)
     price = short * 0.003 + (60 - short) * 0.00015  # 1000 and 100 tokens an answer
-    assert f"| {USUAL} | 60 з 60 (100%) | 30 з 30 | 30 з 30 | 0 | 0.0 с |" in text
+    assert f"| {USUAL} | 60 з 60 (100%) | 30 з 30 | 30 з 30 | 0 | 0 | 0.0 с |" in text
     assert f"| {USUAL}: {60 - short}, {STRONG}: {short} | {ev.dollars(price)} |" in text
     assert "| українською: суржик | 5 з 5 | 0 з 5 |" in text
     assert "- «цвіркун» → «свиристель», наприклад: «сверчок»" in text
-    assert "- немає відповіді: «кульбаба»" in text  # the same word again: the bot would not show it
+    assert (
+        "- немає відповіді: «кульбаба», модель написала непридатне: «кульбаба»" in text
+    )  # the same word again: the bot would not show it
 
 
 def test_a_model_without_a_price_is_not_guessed():

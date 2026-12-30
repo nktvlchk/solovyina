@@ -75,12 +75,17 @@ class Result:
     seconds: list[float] = field(default_factory=list)
     used: dict[str, list[int]] = field(default_factory=dict)  # model -> answers, tokens in, tokens out
     notes: list[str] = field(default_factory=list)
+    heard: dict[str, str] = field(default_factory=dict)  # text -> the last answer of the model, as it came
     dead: str = ""  # why the model is not asked any more
 
     def count(self, _kind: str, model: str, tokens_in: int, tokens_out: int) -> None:
         used = self.used.setdefault(model, [0, 0, 0])
         for place, amount in enumerate((1, tokens_in, tokens_out)):
             used[place] += amount
+
+    def again(self) -> int:
+        """How many times the first answer was unusable and the bot asked once more."""
+        return max(0, len(self.seconds) - sum(self.asked.values()))
 
     def price(self) -> float | None:
         prices = [cost(model, *tokens) for model, (_, *tokens) in self.used.items()]
@@ -133,6 +138,7 @@ class Patient:
                     self.result.dead = exc.reason
                 continue
             self.result.seconds.append(time.monotonic() - started)
+            self.result.heard[args[0]] = " ".join(answer.split())
             return answer
         raise ProviderError("evaluation", self.result.dead or "no answer")
 
@@ -157,7 +163,11 @@ async def evaluate(provider, runs: int, result: Result, cases: tuple[Case, ...] 
         result.asked[group] += 1
         if answer is None:
             result.failed += 1
-            result.notes.append(f"немає відповіді: «{case.example.text}»")
+            heard = result.heard.get(case.example.text)
+            result.notes.append(
+                f"немає відповіді: «{case.example.text}»"
+                + (f", модель написала непридатне: «{heard}»" if heard else "")
+            )
             return
         translation, direction = answer
         if direction is case.direction and is_right(translation.text, case.example):
@@ -188,12 +198,13 @@ def report(results: list[Result], runs: int) -> str:
         "",
         f"Прикладів: {len(CASES)}, прогонів: {runs}, інструкція: {AUTO_TRANSLATE_PROMPT_VERSION}.",
         "",
-        "| Модель | Вірно | З української | Українською | Без відповіді | Зазвичай | Хто відповідав | Ціна |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Модель | Вірно | З української | Українською | Без відповіді | Перепитували | Зазвичай "
+        "| Хто відповідав | Ціна |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for item in results:
         if item.dead and not item.seconds:
-            lines.append(f"| {item.name} | не відповідає: {item.dead} | | | | | | |")
+            lines.append(f"| {item.name} | не відповідає: {item.dead} | | | | | | | |")
             continue
         price = item.price()
         share = common._share(sum(item.right.values()), sum(item.asked.values()))
@@ -203,6 +214,7 @@ def report(results: list[Result], runs: int) -> str:
             _of(item.right, item.asked, Direction.UK_RU),
             _of(item.right, item.asked, Direction.RU_UK),
             f"{item.failed} (зупинено: {item.dead})" if item.dead else str(item.failed),
+            str(item.again()),
             common._at(item.seconds, 0.5),
             ", ".join(f"{model}: {used[0]}" for model, used in sorted(item.used.items())),
             dollars(price) if price is not None else "невідома",

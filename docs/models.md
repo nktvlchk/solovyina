@@ -125,4 +125,23 @@ texts: `translations`.
 - A good translation counted as wrong is a mistake of the set: add its wording to the example.
 - A real mistake of the bot becomes an example in other words, never the text of a user.
 
-Not run on a live model yet.
+The first run, 30.12.2026, once, instruction auto-translate-v3:
+
+| | As in the bot: Haiku 5.5, short texts Sonnet 5.5 | Opus 5.6 for everything |
+|---|---|---|
+| right, of 60 | 53, and 54 with a wording the set did not know | 59 |
+| from Ukrainian, of 30 | 27 | 30 |
+| into Ukrainian, of 30 | 26, with that wording 27 | 29 |
+| no usable answer | 2 | 0 |
+| asked once more, because the first answer was unusable | 6 of the 43 longer texts | never |
+| usual answer | 0.6 s | 0.8 s |
+| price of the run | $0.026 | $0.16 |
+
+- What Haiku gets wrong here is mostly the direction, not the words. An announcement of three sentences came back in
+  Ukrainian with one phrase in another order: the bot notices an exact copy and asks once more, but not such a one.
+- The two missing answers and the six repeated questions are most likely exact copies too. The first run did not write
+  them down, so this is a guess; the report shows them now.
+- Surzhyk with only one or two Russian words is taken for Ukrainian and translated into Russian: two examples of five with
+  Haiku, one with Opus. The instruction says otherwise.
+- Government, set phrases and negation: all right with both. Rare words: 13 of 14 as in the bot, the 14th misspelt.
+- One run: a difference of one or two examples means nothing.
