@@ -719,6 +719,63 @@ class BugReportsRepository:
         return [dict(r) for r in rows]
 
 
+@dataclass(frozen=True)
+class JournalEntry:
+    id: int
+    created_at: str
+    direction: str
+    source: str  # empty: nothing could translate it
+    user_text: str
+    bot_text: str
+
+
+class TranslationJournalRepository:
+    """Own translations of an admin who switched the journal on, for a weekly look at
+    what the bot gets wrong. Everything here is per person: nobody reads the rows of another."""
+
+    KEEP_DAYS = 30
+    TEXT_LIMIT = 4000
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def is_on(self, user_id: int) -> bool:
+        return bool(self.db.query("SELECT 1 FROM translation_journals WHERE user_id = ?", (user_id,)))
+
+    def turn_on(self, user_id: int) -> None:
+        self.db.execute("INSERT OR IGNORE INTO translation_journals(user_id) VALUES (?)", (user_id,))
+
+    def turn_off(self, user_id: int) -> None:
+        self.db.execute("DELETE FROM translation_journals WHERE user_id = ?", (user_id,))
+
+    def add(self, user_id: int, direction: str, source: str, user_text: str, bot_text: str) -> None:
+        """Written only if this person's journal is on."""
+        self.db.execute(
+            "INSERT INTO translation_log(user_id, direction, source, user_text, bot_text) "
+            "SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM translation_journals WHERE user_id = ?)",
+            (
+                user_id,
+                direction,
+                source,
+                user_text.strip()[: self.TEXT_LIMIT],
+                bot_text.strip()[: self.TEXT_LIMIT],
+                user_id,
+            ),
+        )
+
+    def recent(self, user_id: int, days: int = 7) -> list[JournalEntry]:
+        """The last days, oldest first."""
+        rows = self.db.query(
+            "SELECT id, created_at, direction, source, user_text, bot_text FROM translation_log "
+            "WHERE user_id = ? AND created_at >= datetime('now', ?) ORDER BY id",
+            (user_id, f"-{int(days)} days"),
+        )
+        return [JournalEntry(**dict(row)) for row in rows]
+
+    def clear(self, user_id: int) -> int:
+        return self.db.execute("DELETE FROM translation_log WHERE user_id = ?", (user_id,)).rowcount
+
+
 class MetricsRepository:
     """Aggregated daily counters. Allowed metric names are an allow-list so
     nothing user-derived can ever become a metric key."""
@@ -783,6 +840,8 @@ class PrivacyRepository:
             ("cards", "user_id"),
             ("practice_log", "user_id"),
             ("bug_reports", "user_id"),
+            ("translation_log", "user_id"),
+            ("translation_journals", "user_id"),
             ("quiz_progress", "user_id"),
             ("quiz_rounds", "user_id"),
             ("activity_days", "user_id"),
@@ -805,6 +864,8 @@ class PrivacyRepository:
                 ("DELETE FROM cards WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM practice_log WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM bug_reports WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM translation_log WHERE user_id = ?", (user_id,)),
+                ("DELETE FROM translation_journals WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM quiz_progress WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM quiz_rounds WHERE user_id = ?", (user_id,)),
                 ("DELETE FROM activity_days WHERE user_id = ?", (user_id,)),
@@ -817,6 +878,7 @@ class PrivacyRepository:
 
     def purge_older_than(self, days: int) -> int:
         cutoff = f"-{int(days)} days"
+        journal_cutoff = f"-{min(int(days), TranslationJournalRepository.KEEP_DAYS)} days"
         before = self.db.query("SELECT COUNT(*) AS n FROM corrections")[0]["n"]
         self.db.transaction(
             [
@@ -830,6 +892,7 @@ class PrivacyRepository:
                 ("DELETE FROM metrics_daily WHERE day < date('now', ?)", (cutoff,)),
                 ("DELETE FROM practice_log WHERE created_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM bug_reports WHERE created_at < datetime('now', ?)", (cutoff,)),
+                ("DELETE FROM translation_log WHERE created_at < datetime('now', ?)", (journal_cutoff,)),
                 ("DELETE FROM cards WHERE updated_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM quiz_progress WHERE last_at < datetime('now', ?)", (cutoff,)),
                 ("DELETE FROM quiz_rounds WHERE created_at < datetime('now', ?)", (cutoff,)),

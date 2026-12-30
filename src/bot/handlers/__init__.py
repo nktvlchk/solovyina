@@ -22,6 +22,7 @@ from bot.handlers import (
     feedback,
     hearing,
     ingest,
+    journal,
     letters,
     listening,
     modes,
@@ -83,6 +84,7 @@ def register_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("export_stats", admin.cmd_export_stats, filters=PRIVATE))
     app.add_handler(CommandHandler("bugs", bugs.cmd_bugs, filters=PRIVATE))
     app.add_handler(CommandHandler("export_bugs", bugs.cmd_export_bugs, filters=PRIVATE))
+    app.add_handler(CommandHandler("journal", journal.cmd_journal, filters=PRIVATE))
     # Tappable /done_12 and /reopen_12 from the /bugs list (admin only).
     app.add_handler(
         MessageHandler(PRIVATE & filters.Regex(r"^/(done|reopen)_\d+(@\w+)?$"), bugs.on_status_command)

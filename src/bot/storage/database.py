@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -127,6 +127,23 @@ CREATE TABLE IF NOT EXISTS bug_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_user ON bug_reports(user_id);
+
+-- /journal: an admin's own translations, only while that admin has it switched on
+-- (a row in translation_journals). Kept for 30 days, read only by the same person.
+CREATE TABLE IF NOT EXISTS translation_journals (
+    user_id INTEGER PRIMARY KEY,
+    since TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS translation_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    direction TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    user_text TEXT NOT NULL,
+    bot_text TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_translation_log_user ON translation_log(user_id, created_at);
 
 -- Topic quiz results per item of the class deck. item_key is a hash of the
 -- word or rule title: lesson text never reaches this database.
