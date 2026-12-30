@@ -118,30 +118,32 @@ texts: `translations`.
 - Why a new set: the usual model had 19 or 20 of the 20 old phrases right, and 6 of the 12 old words are in the
   dictionary, so the bot never asks a model about them. The single words here are not in it, and a test keeps it so.
 - Another stronger model is named after «+»: `claude-haiku-5-5+claude-opus-5-6`. Opus alone, as something to measure
-  against: `claude-opus-5-6+claude-opus-5-6`. By estimate about 20 cents a run against 3, so once in a while, not
-  every time.
+  against: `claude-opus-5-6+claude-opus-5-6`. It costs six times as much, so once in a while, not every time.
 - What it does not see: a mistake other than the one the example is about, a clumsy sentence, the answers of the
   dictionary and of Wiktionary. The examples were written by Claude and have not been read by a native speaker.
 - A good translation counted as wrong is a mistake of the set: add its wording to the example.
 - A real mistake of the bot becomes an example in other words, never the text of a user.
 
-The first run, 30.12.2026, once, instruction auto-translate-v3:
+30.12.2026, one run each, instruction auto-translate-v3:
 
-| | As in the bot: Haiku 5.5, short texts Sonnet 5.5 | Opus 5.6 for everything |
-|---|---|---|
-| right, of 60 | 53, and 54 with a wording the set did not know | 59 |
-| from Ukrainian, of 30 | 27 | 30 |
-| into Ukrainian, of 30 | 26, with that wording 27 | 29 |
-| no usable answer | 2 | 0 |
-| asked once more, because the first answer was unusable | 6 of the 43 longer texts | never |
-| usual answer | 0.6 s | 0.8 s |
-| price of the run | $0.026 | $0.16 |
+| | As in the bot: Haiku 5.5, short texts Sonnet 5.5 | Sonnet 5.5 for everything | Opus 5.6 for everything |
+|---|---|---|---|
+| right, of 60 | 54 (53 before one good wording was added to the set) | 57 | 59 |
+| longer texts, of 43 | 38 | 42 | 42 |
+| up to four words, of 17 | 16 | 15 | 17 |
+| no usable answer | 2 | 0 | 0 |
+| asked once more, because the first answer was unusable | 6 | never | never |
+| usual answer | 0.6 s | 0.6 s | 0.8 s |
+| price of the run | $0.026 | $0.084 | $0.16 |
 
+- The short texts are Sonnet's in both of the first two columns: 16 and 15 is the difference between two runs of the
+  same model.
 - What Haiku gets wrong here is mostly the direction, not the words. An announcement of three sentences came back in
   Ukrainian with one phrase in another order: the bot notices an exact copy and asks once more, but not such a one.
 - The two missing answers and the six repeated questions are most likely exact copies too. The first run did not write
   them down, so this is a guess; the report shows them now.
 - Surzhyk with only one or two Russian words is taken for Ukrainian and translated into Russian: two examples of five with
-  Haiku, one with Opus. The instruction says otherwise.
-- Government, set phrases and negation: all right with both. Rare words: 13 of 14 as in the bot, the 14th misspelt.
-- One run: a difference of one or two examples means nothing.
+  Haiku, one with Sonnet and with Opus. The instruction says otherwise.
+- Government, set phrases and negation: all right with all three. Rare words: 13, 12 and 14 of 14. Sonnet misspelt «на
+  ощупь» both times and once gave a narrower word for «ковзанка».
+- One run each: a difference of one or two examples means nothing.
