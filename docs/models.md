@@ -57,7 +57,7 @@ What came out of it:
 `scripts/evaluate_check.py` counts how well a model checks a text: how many mistakes it finds (recall), how many of its
 corrections are to the point (precision), how long it takes and what it costs. It takes models of Claude and open ones
 from Nebius Token Factory, with a different amount of thinking, and several instructions at once. On GitHub: Actions →
-«Evaluate the text check» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
+«Evaluate texts and translations» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
 for Claude and `NEBIUS_API_KEY` for the open models, which cost more to run.
 
 - `scripts/check_texts.py`: 10 whole texts with 54 mistakes and 6 without any. Sentences with one mistake each
@@ -102,3 +102,24 @@ the API for Haiku.
   texts are too few to say more.
 - Haiku stays because of the time: nobody waits a minute in a chat. DeepSeek with less thinking
   (`reasoning_effort`) was not tried: it may be faster, and that could change the choice.
+
+## The translations on their own
+
+`scripts/evaluate_translation.py` counts how many of 60 translations are right (`scripts/translation_examples.py`), 30
+from Ukrainian and 30 into it: rare words, look-alikes with another meaning, government, set phrases, numbers and time,
+negation, surzhyk, a few sentences at once. On GitHub: Actions → «Evaluate texts and translations» → «Run workflow» →
+texts: `translations`.
+
+- When: before the translation gets another model or another instruction, twice, with the old one and with the new one.
+  Without a change the numbers stay about the same, so there is no need to run it every week. A changed instruction is
+  tried on its branch: choose the branch in «Run workflow».
+- The texts go as in the bot: up to four words to the stronger model, the rest to the usual one. The table names who
+  answered, so a stronger model that fails and is replaced by the usual one does not go unnoticed.
+- Why a new set: the usual model had 19 or 20 of the 20 old phrases right, and 6 of the 12 old words are in the
+  dictionary, so the bot never asks a model about them. The single words here are not in it, and a test keeps it so.
+- What it does not see: a mistake other than the one the example is about, a clumsy sentence, the answers of the
+  dictionary and of Wiktionary. The examples were written by Claude and have not been read by a native speaker.
+- A good translation counted as wrong is a mistake of the set: add its wording to the example.
+- A real mistake of the bot becomes an example in other words, never the text of a user.
+
+Not run on a live model yet.
