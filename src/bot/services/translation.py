@@ -114,13 +114,6 @@ def _garbled(out: str, text: str) -> bool:
     )
 
 
-CAREFUL_WORDS = 4  # up to this many words there is little context: ask the stronger model
-
-
-def _short(text: str) -> bool:
-    return len(text.split()) <= CAREFUL_WORDS
-
-
 def _plausible(out: str, text: str, direction: Direction) -> bool:
     return (
         bool(out)
@@ -216,9 +209,7 @@ class TranslationService:
             return None
         started = time.monotonic()
         try:
-            out = await self.llm.translate(
-                text, direction.source.value, direction.target.value, careful=_short(text)
-            )
+            out = await self.llm.translate(text, direction.source.value, direction.target.value, careful=True)
         except ProviderError:
             self._metric("provider_error.llm")
             return None
@@ -325,10 +316,9 @@ class TranslationService:
         if not await self.llm_budget.try_consume(user_id):
             return None
         started = time.monotonic()
-        careful = _short(text)
         try:
-            answer = _parse_auto(await self.llm.translate_auto(text, careful=careful))
-            if answer is None and careful:
+            answer = _parse_auto(await self.llm.translate_auto(text, careful=True))
+            if answer is None:
                 logger.warning("auto translation: unreadable answer, asking the main model")
                 answer = _parse_auto(await self.llm.translate_auto(text))
         except ProviderError:

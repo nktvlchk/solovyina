@@ -225,7 +225,8 @@ Return ONLY JSON, no markdown: {"notes": ["<new note for item 1>", "<new note fo
 # A full handout can give 40 cards, or a whole rule with dozens of exercises:
 # it needs room to answer and time to write it.
 LESSON_MAX_TOKENS = 16000
-CAREFUL_MAX_TOKENS = 4000  # a few words of translation and room to think
+CAREFUL_MAX_TOKENS = 4000  # the longest message translated and room to think
+SHORT_WORDS = 4  # up to this many, /stats counts a translation as «короткі слова»
 LESSON_TIMEOUT_SECONDS = 300.0
 
 
@@ -453,16 +454,17 @@ class AnthropicProvider:
                 logger.warning("the stronger model failed, trying the main model")
         return await self._ask(system, user, **usual)
 
-    async def _ask_careful(self, system: str, user: str, max_tokens: int) -> str:
-        """The stronger model for a short text, the usual one if it does not answer.
+    async def _ask_careful(self, system: str, user: str, max_tokens: int, text: str) -> str:
+        """The stronger model for a translation, the usual one if it does not answer.
 
         Newer models think before they answer, and thinking counts towards
         max_tokens: a small limit left no room for the answer itself."""
+        kind = "word" if len(text.split()) <= SHORT_WORDS else "translate"
         return await self._strong_first(
             system,
             user,
-            {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low", "kind": "word"},
-            {"max_tokens": max_tokens, "kind": "word"},
+            {"max_tokens": CAREFUL_MAX_TOKENS, "effort": "low", "kind": kind},
+            {"max_tokens": max_tokens, "kind": kind},
         )
 
     async def translate(self, text: str, source: str, target: str, careful: bool = False) -> str:
@@ -471,17 +473,18 @@ class AnthropicProvider:
             f"to {_LANG_NAMES[target]}.\n<text>\n{text}\n</text>"
         )
         if careful:
-            return await self._ask_careful(TRANSLATE_SYSTEM, prompt, max_tokens=600)
+            return await self._ask_careful(TRANSLATE_SYSTEM, prompt, 600, text)
         return await self._ask(TRANSLATE_SYSTEM, prompt, max_tokens=600, kind="translate")
 
     async def translate_auto(self, text: str, careful: bool = False) -> str:
         """Detects ru/uk itself and translates into the other language (raw JSON).
 
-        `careful` asks the stronger model: a rare single word has no context,
-        and the small model invents a look-alike for it."""
+        `careful` asks the stronger model, as the bot always does: the small one
+        invents a look-alike for a rare word, and a longer text it sometimes gives
+        back in the same language."""
         prompt = f"<text>\n{text}\n</text>"
         if careful:
-            return await self._ask_careful(AUTO_TRANSLATE_SYSTEM, prompt, max_tokens=800)
+            return await self._ask_careful(AUTO_TRANSLATE_SYSTEM, prompt, 800, text)
         return await self._ask(AUTO_TRANSLATE_SYSTEM, prompt, max_tokens=800, kind="translate")
 
     async def review_letter(self, prompt: str, careful: bool = True) -> str:

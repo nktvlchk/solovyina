@@ -163,8 +163,8 @@ PYTHONPATH=src python -m bot
 | `SPEECH_DAILY_MINUTES` | no | `30` | max minutes of speech recognised per day (all users) |
 | `SPEECH_USER_DAILY_MINUTES` | no | `15` | max minutes per user per day (in memory) |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
-| `LLM_MODEL` | no | `claude-haiku-5-5` | the usual model: translates phrases, checks short texts, explains words, reads photos (stored with each correction). It thinks a little before checking a text or explaining a word and not at all before translating. Why this one: [docs/models.md](docs/models.md). To compare another one with it: `scripts/compare_models.py` |
-| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
+| `LLM_MODEL` | no | `claude-haiku-5-5` | the usual model: checks short texts, explains words, reads photos (stored with each correction), and translates when `LLM_LESSON_MODEL` does not answer. It thinks a little before checking a text or explaining a word. Why this one: [docs/models.md](docs/models.md). To compare another one with it: `scripts/compare_models.py` |
+| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | the stronger model: translates words and phrases, reads lesson handouts (photos, PDFs) for the class deck, grades letters and talks; if it fails, `LLM_MODEL` is tried. Why it translates: [docs/models.md](docs/models.md). Set it to the same value as `LLM_MODEL` to use one model |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
 | `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |

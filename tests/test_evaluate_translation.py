@@ -128,14 +128,12 @@ async def test_a_bad_model_gets_nothing():
     assert len(result.notes) == 60
 
 
-async def test_short_texts_go_to_the_stronger_model_as_in_the_bot():
+async def test_every_text_goes_to_the_stronger_model_as_in_the_bot():
     result = ev.Result(USUAL)
     model = Model(result)
     await ev.evaluate(model, 1, result)
-    assert {text for text, careful in model.asked if careful} == {
-        text for text in KNOWN if len(text.split()) <= 4
-    }
-    assert result.used[STRONG][0] + result.used[USUAL][0] == 60
+    assert len(model.asked) == 60 and all(careful for _, careful in model.asked)
+    assert {name: used[0] for name, used in result.used.items()} == {STRONG: 60}
 
 
 async def test_the_right_words_in_the_wrong_language_do_not_count():
@@ -175,10 +173,9 @@ async def test_the_report(monkeypatch, capsys):
     names = [USUAL, f"{USUAL}+claude-sonnet-5-6"]
     assert await ev.main(ev.arguments(["--", *names]), {}) == 0
     text = capsys.readouterr().out
-    short = sum(len(example.split()) <= 4 for example in KNOWN)
-    price = short * 0.003 + (60 - short) * 0.00015  # 1000 and 100 tokens an answer
+    price = 60 * 0.003  # 1000 and 100 tokens an answer
     assert f"| {USUAL} | 60 з 60 (100%) | 30 з 30 | 30 з 30 | 0 | 0 | 0.0 с |" in text
-    assert f"| {USUAL}: {60 - short}, {STRONG}: {short} | {ev.dollars(price)} |" in text
+    assert f"| {STRONG}: 60 | {ev.dollars(price)} |" in text
     assert "| українською: суржик | 5 з 5 | 0 з 5 |" in text
     assert "- «цвіркун» → «свиристель», наприклад: «сверчок»" in text
     assert (

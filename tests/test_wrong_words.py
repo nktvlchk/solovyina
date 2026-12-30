@@ -69,15 +69,19 @@ async def test_a_synonym_in_the_same_language_is_not_a_translation(make_services
     assert await svc.translation.translate_auto("зюзюкало") is None
 
 
-async def test_short_texts_go_to_the_stronger_model(make_services):
+async def test_translations_go_to_the_stronger_model(make_services):
     llm = FakeLLM(auto='{"source": "uk", "translation": "штука"}', translate="штука")
     svc = make_services(llm=llm, ANTHROPIC_API_KEY="k")
     result, direction = await svc.translation.translate_auto("зюзюкало")
     assert llm.careful and result.source is Source.LLM and direction is Direction.UK_RU
-    await svc.translation.translate_auto("одне два три чотири п'ять")
-    assert not llm.careful
-    await svc.translation.translate_word("зюзюкало", Direction.UK_RU)
-    assert llm.careful
+    for ask in (
+        svc.translation.translate_auto("одне два три чотири п'ять"),
+        svc.translation.translate_phrase("одне два три чотири п'ять", Direction.UK_RU),
+        svc.translation.translate_word("зюзюкало", Direction.UK_RU),
+    ):
+        llm.careful = False
+        await ask
+        assert llm.careful
 
 
 async def test_careful_means_the_lesson_model():

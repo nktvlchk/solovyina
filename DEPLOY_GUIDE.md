@@ -243,7 +243,7 @@ ids, so they are only in 📚 Теми. A line that is not a word refuses the wh
 file, and `/deck_undo` removes what was added.
 
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
-`claude-sonnet-5-5`) than the one that translates (`LLM_MODEL`): small print,
+`claude-sonnet-5-5`) than the one that checks texts (`LLM_MODEL`): small print,
 tables and scans need it, and there are only a few handouts a week. A grammar
 label glued to a word ("шия (f.)") is moved to the end of its explanation as
 "(ж. р.)", so it is not part of the quiz answer. `/deck_remove V137-V140
