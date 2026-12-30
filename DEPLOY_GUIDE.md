@@ -205,7 +205,7 @@ reuses a topic the deck already has. To choose the topic yourself, send
 `/learn #медицина` first: it applies to everything you send or forward in the
 next 15 minutes. Only the first two cards of each batch are dated for the class
 chat; the others get ids `T001`, `T002`, … without a date. `drip.py` never sends
-`T` cards and does not count them in its queue; they are for 📚 Теми. So a big
+`T` cards and does not count them in its queue; they are for «📚 Слова». So a big
 handout does not flood the chat. `/retag V133 V134 #свідомість #медицина`
 (admin, private) moves cards — by id, or every card with a hashtag — into the
 topic named last.
@@ -239,7 +239,7 @@ is the point of an exercise on calques. The model's own exercises may not.
 **Ready lists of words** go the same way: each list is a `📚 Title`, numbered
 `1. слово — пояснення` lines and `#слова #тема` last, with `---` between lists.
 Words the deck already has, in any topic, are left as they are; the rest get `T`
-ids, so they are only in 📚 Теми. A line that is not a word refuses the whole
+ids, so they are only in «📚 Слова». A line that is not a word refuses the whole
 file, and `/deck_undo` removes what was added.
 
 Handouts are read by a stronger model (`LLM_LESSON_MODEL`, default
@@ -273,15 +273,10 @@ is not stored; SQLite keeps the ids of the last batch so undo can find them.
 
 ### Topics, weekly goal and reminders
 
-`/topics` ("📚 Теми") reads the same class deck, so it needs `GITHUB_TOKEN` and
-`DECK_GIST_ID` on the bot service. Who gets in:
-
-- `ADMIN_IDS` and `TEACHER_IDS` always;
-- members of the class chat, if `DRIP_CHAT_ID` is set on the bot service and the
-  bot is in that chat (it does not need to be an admin). The bot asks Telegram
-  (getChatMember) once and remembers the answer for 6 hours.
-
-Everyone else sees only their own words and mistakes there.
+«📚 Слова» and «🧠 Граматика» (`/words`, `/grammar`; `/topics` opens both) read
+the same class deck, so the lesson topics need `GITHUB_TOKEN` and `DECK_GIST_ID`
+on the bot service. They are open to every user of the bot. Own words and
+mistakes are seen only by their owner and work without the deck.
 
 Quiz results, practice days and reminders live in SQLite, so attach the volume
 (see *Persistent storage*); without it they reset on every redeploy.
