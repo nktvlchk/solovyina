@@ -46,6 +46,7 @@ from bot.storage.repositories import (
     RemindersRepository,
     SavedWordsRepository,
     SettingsRepository,
+    TranslationJournalRepository,
     WaitingTasksRepository,
 )
 
@@ -93,6 +94,7 @@ class Services:
     concurrency: ConcurrencyLimiter
     analytics: AnalyticsRepository | None = None
     bug_reports: BugReportsRepository | None = None
+    journal: TranslationJournalRepository | None = None
     text_cache: TextCache = field(default_factory=TextCache)
     stress: Stress = field(default_factory=Stress.load)
     http_client: object = None
@@ -211,6 +213,7 @@ def build_services(
         http_client=client,
         analytics=AnalyticsRepository(db),
         bug_reports=BugReportsRepository(db),
+        journal=TranslationJournalRepository(db),
         deck=_deck_editor(settings, db),
         quiz_progress=QuizProgressRepository(db),
         quiz_rounds=QuizRoundsRepository(db),

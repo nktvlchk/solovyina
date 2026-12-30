@@ -205,9 +205,12 @@ async def _auto_translate_and_reply(update: Update, context: ContextTypes.DEFAUL
         latency_ms=elapsed,
         chars=len(text),
     )
+    from bot.handlers import journal
     from bot.handlers.bugs import report_button
     from bot.handlers.remember import attach_actions
     from bot.services.review import ASK_MEAN, ASK_SAY
+
+    journal.note(update, context, text, direction, result)
 
     reply = format_phrase(text, result)
     tts_text = result.text if direction is Direction.RU_UK else text
@@ -226,6 +229,7 @@ async def _translate_and_reply(
     detected: bool,
     guessed: bool = False,
 ) -> None:
+    from bot.handlers import journal
     from bot.handlers.remember import attach_actions, sides_from_lookup, sides_from_pair
 
     svc = services(context)
@@ -236,15 +240,15 @@ async def _translate_and_reply(
     attempts = [direction]
     if guessed:
         attempts.append(Direction.UK_RU if direction is Direction.RU_UK else Direction.RU_UK)
-    reply = tts_text = source = None
+    reply = tts_text = source = result = None
     sides = None
     async with svc.concurrency():
         for attempt in attempts:
             try:
                 if is_word:
                     lookup = await svc.translation.translate_word(text, attempt, user_id(update))
-                    reply, tts_text = format_word(lookup), lookup.uk_word
-                    source = lookup.result.source.value if lookup.result else None
+                    reply, tts_text, result = format_word(lookup), lookup.uk_word, lookup.result
+                    source = result.source.value if result else None
                     sides = sides_from_lookup(lookup)
                 else:
                     result = await svc.translation.translate_phrase(text, attempt, user_id(update))
@@ -268,6 +272,7 @@ async def _translate_and_reply(
         latency_ms=elapsed,
         chars=len(text),
     )
+    journal.note(update, context, text, direction, result)
     if reply is None:
         svc.metrics.incr("provider_error.all")
         await reply_html(

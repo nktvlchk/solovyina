@@ -34,6 +34,9 @@ The aim is to be strict where it matters and not to add ceremony elsewhere: this
 
 ## Accepted
 
+- `/journal` keeps the text of translations, but only of an admin who switched it on, for 30 days, and shows it only to
+  that admin. A translation of anybody else must never get there: not from a group, not from a forwarded message. What an
+  admin copies from somebody and pastes, the bot cannot tell from the admin's own words.
 - The owner can read 🐞 reports with their text: the user presses the button for that, and `/privacy` says so.
 - Telegram, Anthropic, ElevenLabs, Google, MyMemory and Wiktionary see what is sent to them. Nebius Token Factory gets
   only our own examples, from `scripts/evaluate_check.py`.

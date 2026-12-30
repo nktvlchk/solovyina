@@ -22,7 +22,7 @@ python scripts/chat.py /start "🎓 Іспит B2" "tap:Читання" "tap:1."
 |---|---|
 | words and translation without a model | `python scripts/chat.py собака` |
 | class topics | `python scripts/chat.py --deck docs/deck.example.md /grammar /words` |
-| admin commands | `python scripts/chat.py --admin /stats /bugs` |
+| admin commands | `python scripts/chat.py --admin /stats /bugs /journal` |
 | a group chat | `python scripts/chat.py --group "звичайний текст" "/tr собака"`: the first gets no reply |
 | a model answer | `python scripts/chat.py --says answer.json "/check Я ходив в магазін."` |
 

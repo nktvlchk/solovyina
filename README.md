@@ -81,13 +81,14 @@ The keyboard has six buttons: Слова, Граматика, Іспит B2, П�
 | Direction | auto-detection is only a hint; `unknown` → the bot asks; `/direction` pins it |
 | Privacy | `/privacy`, `/delete_my_data`, retention, no names/usernames/message history |
 | "🐞 Помилка" (report a wrong answer) | Button under answers in private chats (translation, "Поясни слово", photo, `/check` summary). Pressing it saves the request, the answer as shown, the feature and the source; the bot then asks what exactly is wrong. The next message becomes the comment, or the user presses "Без коментаря" / "Скасувати" (cancel deletes the report). Admin review: `/bugs` (open reports, tap `/done_<id>` to close), `/bugs done`, `/export_bugs` (CSV, no Telegram IDs) |
+| Journal (`/journal`) | An admin's own translations, off until that admin sends `/journal on`: request, answer, direction and source, for 30 days, to look for mistakes once a week. Shows the last 7 days, only to the same person. Groups, forwarded messages and other users are never written down. `/journal off` stops it, `/journal clear` erases it |
 | Product analytics | `/stats [days]` for `ADMIN_IDS`: active/new/returning users, actions by feature, translation sources, share of "error / not an error / style" ratings, quality per model and prompt version; `/export_stats` sends a CSV of pseudonymous events for 30 days. Wrong answers of the users are shown as accuracy, not as failures of the bot |
 | Spending | `/stats` also shows what the Claude calls cost, by feature and model: the tokens of every answer are added up per day (no text, no user), the prices are in `src/bot/services/spending.py` |
 | Bot description | The «About» line and the text of an empty chat live in `src/bot/app.py` (`ABOUT`, `DESCRIPTION`); the bot sends them to Telegram at the start if they have changed, so an edit made in @BotFather is overwritten |
 
 Commands: `/words`, `/grammar`, `/topics`, `/exam`, `/read`, `/listen`, `/letter`, `/speak`, `/check`, `/explain`, `/remember`, `/mistakes`, `/progress`,
 `/remind`, `/direction`, `/help`, `/start`, `/privacy`, `/delete_my_data`, `/about`,
-`/stats`, `/bugs`, `/export_bugs` (admin).
+`/stats`, `/bugs`, `/export_bugs`, `/journal` (admin).
 `/review` and `/practice` were removed: they, and the buttons of the old keyboard,
 bring the new keyboard and the menu of `/topics`. `/say` does the same as `/tr`.
 
@@ -167,7 +168,7 @@ PYTHONPATH=src python -m bot
 | `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | the stronger model: translates words and phrases, reads lesson handouts (photos, PDFs) for the class deck, grades letters and talks; if it fails, `LLM_MODEL` is tried. Why it translates: [docs/models.md](docs/models.md). Set it to the same value as `LLM_MODEL` to use one model |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
-| `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |
+| `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats`, `/bugs` and `/journal` |
 | `DATABASE_PATH` | no | `data/runtime/bot.sqlite3` | SQLite file (git-ignored) |
 | `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY` | no | — | a private S3-compatible bucket for the daily copies of the database, all four or none ([DEPLOY_GUIDE.md](DEPLOY_GUIDE.md)) |
 | `BACKUP_REGION` | no | `auto` | region of that bucket |
@@ -210,7 +211,8 @@ provider's variables, never in the repository.
   aggregated counters; reports from the "🐞 Помилка" button (only when it is
   pressed): the request, the bot's answer and the user's comment — for photos
   only the answer, never the image or caption, for `/speak` the start of the
-  transcript, never the recording.
+  transcript, never the recording; an admin's own translations for 30 days, if that
+  admin has switched `/journal` on.
 * Not stored: names, usernames, message history, full texts (unless
   `STORE_RAW_TEXT=true`).
 * Logs contain no message text (library loggers that could print updates are
