@@ -12,7 +12,8 @@ branch and choose that branch there.
 
 The texts go the way they go in the bot: up to four words to the stronger model,
 longer ones to the usual one, and once more if the answer is unusable. Another
-stronger model is named after «+»: claude-haiku-5-5+claude-sonnet-5-6.
+stronger model is named after «+»: claude-haiku-5-5+claude-sonnet-5-6. One model
+for everything: claude-opus-5-6+claude-opus-5-6.
 
 The answer is compared with the known one by the program: no model judges another
 one. So it sees only the mistake an example is about, not a clumsy sentence. The

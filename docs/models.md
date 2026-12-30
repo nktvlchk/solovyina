@@ -117,6 +117,9 @@ texts: `translations`.
   answered, so a stronger model that fails and is replaced by the usual one does not go unnoticed.
 - Why a new set: the usual model had 19 or 20 of the 20 old phrases right, and 6 of the 12 old words are in the
   dictionary, so the bot never asks a model about them. The single words here are not in it, and a test keeps it so.
+- Another stronger model is named after «+»: `claude-haiku-5-5+claude-opus-5-6`. Opus alone, as something to measure
+  against: `claude-opus-5-6+claude-opus-5-6`. By estimate about 20 cents a run against 3, so once in a while, not
+  every time.
 - What it does not see: a mistake other than the one the example is about, a clumsy sentence, the answers of the
   dictionary and of Wiktionary. The examples were written by Claude and have not been read by a native speaker.
 - A good translation counted as wrong is a mistake of the set: add its wording to the example.
