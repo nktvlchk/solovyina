@@ -1,4 +1,4 @@
-name: Evaluate the text check
+name: Evaluate texts and translations
 
 # Paid: started only by hand, by a person who can write to the repository.
 # Needs the secret ANTHROPIC_API_KEY for models of Claude, NEBIUS_API_KEY for the open ones.
@@ -6,18 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Models, separated by a space. An open one: deepseek-ai/DeepSeek-V4.1-Flash-1017@low (dearer)"
+        description: "Models, separated by a space. An open one, only for the text check: deepseek-ai/DeepSeek-V4.1-Flash-1017@low (dearer)"
         required: true
         default: "claude-haiku-5-5"
       prompt:
-        description: "Instruction: a draft from scripts/check_prompts, or the one of the bot"
+        description: "Instruction of the text check: a draft from scripts/check_prompts, or the one of the bot"
         type: choice
         options: [bot, "bot,check-v9", check-v9, check-v8]
         default: bot
       texts:
-        description: "texts: 16 whole texts. sentences: 140 short ones. all: both"
+        description: "Text check: 16 whole texts, 140 sentences, or all of them. translations: 60 translations"
         type: choice
-        options: [texts, sentences, all]
+        options: [texts, sentences, all, translations]
         default: texts
       runs:
         description: "How many times each text is checked"
@@ -52,6 +52,10 @@ jobs:
           RUNS: ${{ inputs.runs }}
         run: |
           read -ra models <<< "$MODELS"
-          python scripts/evaluate_check.py --prompt "$PROMPT" --texts "$TEXTS" --runs "$RUNS" -- "${models[@]}" \
-            | tee report.md
+          if [ "$TEXTS" = translations ]; then
+            command=(python scripts/evaluate_translation.py --runs "$RUNS")
+          else
+            command=(python scripts/evaluate_check.py --prompt "$PROMPT" --texts "$TEXTS" --runs "$RUNS")
+          fi
+          "${command[@]}" -- "${models[@]}" | tee report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"

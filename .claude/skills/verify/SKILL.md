@@ -52,7 +52,7 @@ ruff check . & ruff format --check . & python scripts/build_dictionary.py --chec
 Say in the PR what stays unchecked:
 
 - **quality of a prompt**: `--live` with `ANTHROPIC_API_KEY` in the environment (paid, made-up texts only), or
-  `scripts/compare_models.py` for a change of model, or the workflow «Evaluate the text check» for the text check. Ask the owner before a paid run; never look for keys yourself.
+  `scripts/compare_models.py` for a change of model, or the workflow «Evaluate texts and translations» for the text check and the translations. Ask the owner before a paid run; never look for keys yourself.
 - **voice, photos, PDFs, reminders, timers and `drip.py`**: unit tests only.
 - **how it looks on a phone**: the owner checks the live bot after the merge.
 

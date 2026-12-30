@@ -7,7 +7,7 @@ amount of thinking, and compare the tables:
     NEBIUS_API_KEY=... python scripts/evaluate_check.py \\
         deepseek-ai/DeepSeek-V4.1-Flash-1017@none deepseek-ai/DeepSeek-V4.1-Flash-1017@low
 
-or press «Run workflow» in Actions → «Evaluate the text check» on GitHub.
+or press «Run workflow» in Actions → «Evaluate texts and translations» on GitHub.
 
 A model with «/» in its name is asked on Token Factory, `claude-…` at Anthropic.
 What follows «@» is how much an open model thinks: none, low, high, max. The

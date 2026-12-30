@@ -360,6 +360,8 @@ LETTER_TIMEOUT_SECONDS = 180.0
 # thinking counts towards max_tokens: the short limits below would leave no answer.
 THINKS_UNLESS_TOLD = "claude-haiku-5"
 THINKING_TOKENS = 2000
+# It cannot be switched off at all here. The bot does not work with this model, the evaluations may.
+THINKS_ALWAYS = "claude-opus-5-6"
 # Where a little thinking pays off. Compared on 24.12.2026 (see docs/models.md): with it
 # Haiku 5.5 corrected 34 mistakes of 40, without it 30; translations were good without it.
 THINKS_ABOUT = frozenset({"check", "explain"})
@@ -411,6 +413,8 @@ class AnthropicProvider:
                 effort, max_tokens = "low", max_tokens + THINKING_TOKENS
             else:
                 options["thinking"] = {"type": "disabled"}
+        elif model.startswith(THINKS_ALWAYS) and effort is None:
+            effort, max_tokens = "low", max_tokens + THINKING_TOKENS
         if effort:
             options["output_config"] = {"effort": effort}
         try:

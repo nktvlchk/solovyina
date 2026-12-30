@@ -137,6 +137,15 @@ async def test_the_new_haiku_thinks_a_little_where_it_helps_and_not_at_all_elsew
     assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
 
 
+async def test_a_model_that_always_thinks_gets_room_for_it():
+    opus, asked = _provider("claude-opus-5-6")
+    await opus.translate_auto("одне довге речення для перекладу")
+    old, asked_old = _provider(OLD)
+    await old.translate_auto("одне довге речення для перекладу")
+    assert asked[0]["output_config"] == {"effort": "low"} and "thinking" not in asked[0]
+    assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
+
+
 async def test_stats_show_what_the_answers_cost(make_services):
     svc = make_services()
     provider, _ = _provider(OLD, count=spending.counter(svc.metrics))
