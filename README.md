@@ -104,17 +104,21 @@ inside a daily window.
 src/bot/
   main.py, app.py, config.py      entry point, wiring, env validation
   handlers/                       Telegram only: common, translation, modes,
-                                  correction, feedback, topics, remember, admin
+                                  correction, topics, exam and its four parts,
+                                  class deck (ingest), admin, …
   services/                       business logic: dictionary, translation chain,
                                   correction, tts, limits, class deck, topics
-                                  (quiz items, sessions), habits (weekly goal)
-  providers/                      external APIs: wiktionary, mymemory, anthropic
-                                  (shared HTTP helper with timeouts/retries)
+                                  (quiz items, sessions), exam tasks, habits
+                                  (weekly goal)
+  providers/                      external APIs: wiktionary, mymemory, google,
+                                  anthropic, elevenlabs, storage bucket (shared
+                                  HTTP helper with timeouts/retries)
   storage/                        SQLite + repositories
   models/                         TranslationResult, Correction, parsing
   language.py, formatting.py      detection, HTML escaping, message splitting
 data/                             dictionary, stress marks + sources (see data/README.md)
-scripts/                          build_dictionary.py, build_stress.py, check_secrets.py
+scripts/                          dictionary and stress builds, checks, chat.py, model
+                                  comparisons, restore_copy.py
 tests/                            pytest, no network
 drip.py                           optional spaced-repetition poster for a class chat (deck hosted privately)
 ```
@@ -164,10 +168,16 @@ PYTHONPATH=src python -m bot
 | `SPEECH_USER_DAILY_MINUTES` | no | `15` | max minutes per user per day (in memory) |
 | `REDIRECT_TO_BOT` | no | — | redirect mode for a retired bot: answers everything with "moved to @…" |
 | `LLM_MODEL` | no | `claude-haiku-5-5` | the usual model: translates phrases, checks short texts, explains words, reads photos (stored with each correction). It thinks a little before checking a text or explaining a word and not at all before translating. Why this one: [docs/models.md](docs/models.md). To compare another one with it: `scripts/compare_models.py` |
-| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
+| `LLM_LESSON_MODEL` | no | `claude-sonnet-5-5` | model that grades letters and talks, reads lesson handouts (photos, PDFs) for the class deck and translates words and short phrases (up to 4 words), where the small model invents look-alikes; if it fails, `LLM_MODEL` is tried. Set it to the same value as `LLM_MODEL` to use one model |
 | `LLM_DAILY_LIMIT` | no | `500` | max paid model calls per day (all users) |
 | `LLM_USER_DAILY_LIMIT` | no | `60` | max model calls per user per day (in memory) |
-| `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats` and `/bugs` |
+| `ADMIN_IDS` | no | — | comma-separated Telegram IDs allowed to use `/stats`, `/bugs` and the deck commands |
+| `GITHUB_TOKEN`, `DECK_GIST_ID` | no | — | the class deck in a private gist, both or none; the token needs only the gist scope ([DEPLOY_GUIDE.md](DEPLOY_GUIDE.md)) |
+| `DECK_GIST_FILE` | no | `deck.md` | name of the deck file in that gist |
+| `TEACHER_IDS` | no | — | Telegram IDs whose homework goes into the deck |
+| `DRIP_CHAT_ID` | no | — | the class chat: teacher's posts and `/quiz` |
+| `DRIP_START`, `DRIP_DAYS` | no | `2026-10-08`, every day | dates of new cards, the same values as for `drip.py` |
+| `DRIP_TZ` | no | `Europe/Lisbon` | time zone of the deck dates and reminders |
 | `DATABASE_PATH` | no | `data/runtime/bot.sqlite3` | SQLite file (git-ignored) |
 | `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY` | no | — | a private S3-compatible bucket for the daily copies of the database, all four or none ([DEPLOY_GUIDE.md](DEPLOY_GUIDE.md)) |
 | `BACKUP_REGION` | no | `auto` | region of that bucket |

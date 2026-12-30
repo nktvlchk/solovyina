@@ -5,7 +5,6 @@ from __future__ import annotations
 import html
 
 TELEGRAM_MESSAGE_LIMIT = 4096
-TELEGRAM_CAPTION_LIMIT = 1024
 
 
 def esc(text: object) -> str:

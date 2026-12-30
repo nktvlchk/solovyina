@@ -2,8 +2,8 @@
 
 * Слова         — practice: own words and the words of the class, by topic
 * Граматика     — practice: own mistakes and the grammar of the class, with the rules
-* Іспит B2      — writing, listening and words for the exam
-* Перевір мене  — check Ukrainian text, explain 1–3 important mistakes
+* Іспит B2      — reading, listening, writing, speaking and words for the exam
+* Перевір мене  — check Ukrainian text, explain every mistake
 * Поясни слово  — meaning, stress, example, audio
 * Запам'ятати   — the next message goes to «Мої слова»
 

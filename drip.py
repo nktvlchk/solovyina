@@ -83,15 +83,14 @@ log = logging.getLogger("drip")
 
 API = "https://api.telegram.org/bot{token}/{method}"
 
-# Intervals in days: today, +4d, +10d, +21d, +45d.
-REPEAT_OFFSETS = [0, 4, 10, 21, 45]
 # Ids of cards that live only in the bot's topic practice (see the docstring).
 TOPIC_ONLY_PREFIX = "T"
 # The tag of a grammar section, also for the bot's topic practice only.
 SECTION_TAG = "#розділ"
 # A day's message holds every new card plus reviews up to this many cards in
-# total. Reviews are ranked by PRIORITY, so the 4-day one is skipped first —
-# it is the cheapest to lose.
+# total. A card goes out as new (0) and as a review 4, 10, 21 and 45 days later.
+# Reviews are ranked by PRIORITY, so the 4-day one is skipped first — it is the
+# cheapest to lose.
 MAX_PER_MESSAGE = 4
 PRIORITY = [0, 45, 21, 10, 4]
 DEFAULT_WINDOW = "08:00-20:00"
