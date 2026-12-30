@@ -360,8 +360,11 @@ LETTER_TIMEOUT_SECONDS = 180.0
 # thinking counts towards max_tokens: the short limits below would leave no answer.
 THINKS_UNLESS_TOLD = "claude-haiku-5"
 THINKING_TOKENS = 2000
-# It cannot be switched off at all here. The bot does not work with this model, the evaluations may.
-THINKS_ALWAYS = "claude-opus-5-6"
+# These think too, more than a translation needs, and refuse to have it switched off. As the
+# usual model they think a little and get room for it. The bot has none of them there now, the
+# evaluations may. Lessons, letters and talks have room already and keep their own effort.
+THINKS_ANYWAY = ("claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6")
+HAS_ROOM = frozenset({"lesson", "letter", "speaking"})
 # Where a little thinking pays off. Compared on 24.12.2026 (see docs/models.md): with it
 # Haiku 5.5 corrected 34 mistakes of 40, without it 30; translations were good without it.
 THINKS_ABOUT = frozenset({"check", "explain"})
@@ -408,12 +411,13 @@ class AnthropicProvider:
     ) -> str:
         options: dict = {"timeout": timeout} if timeout else {}
         model = model or self.model
-        if model == self.model and model.startswith(THINKS_UNLESS_TOLD):
+        usual = model == self.model
+        if usual and model.startswith(THINKS_UNLESS_TOLD):
             if kind in self._thinks:
                 effort, max_tokens = "low", max_tokens + THINKING_TOKENS
             else:
                 options["thinking"] = {"type": "disabled"}
-        elif model.startswith(THINKS_ALWAYS) and effort is None:
+        elif usual and model.startswith(THINKS_ANYWAY) and effort is None and kind not in HAS_ROOM:
             effort, max_tokens = "low", max_tokens + THINKING_TOKENS
         if effort:
             options["output_config"] = {"effort": effort}

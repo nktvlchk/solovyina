@@ -137,13 +137,22 @@ async def test_the_new_haiku_thinks_a_little_where_it_helps_and_not_at_all_elsew
     assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
 
 
-async def test_a_model_that_always_thinks_gets_room_for_it():
-    opus, asked = _provider("claude-opus-5-6")
-    await opus.translate_auto("одне довге речення для перекладу")
+@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6"])
+async def test_a_model_that_thinks_anyway_gets_room_for_it(model):
+    provider, asked = _provider(model)
+    await provider.translate_auto("одне довге речення для перекладу")
     old, asked_old = _provider(OLD)
     await old.translate_auto("одне довге речення для перекладу")
     assert asked[0]["output_config"] == {"effort": "low"} and "thinking" not in asked[0]
     assert asked[0]["max_tokens"] == asked_old[0]["max_tokens"] + THINKING_TOKENS
+
+
+async def test_handouts_are_read_with_the_usual_effort_of_the_stronger_model():
+    """They have room to think: less of it would only make the cards worse."""
+    for usual in (NEW, "claude-sonnet-5-5"):  # two models, or one for everything
+        provider, asked = _provider(usual)
+        await provider.lesson_cards("урок")
+        assert asked[0]["model"] == "claude-sonnet-5-5" and "output_config" not in asked[0]
 
 
 async def test_stats_show_what_the_answers_cost(make_services):
