@@ -10,7 +10,7 @@ One maintainer, a public repository, a live bot with real users.
 - what the bot is for and what it will not do: [docs/PRODUCT.md](docs/PRODUCT.md)
 - messages, buttons, wording: [docs/DESIGN.md](docs/DESIGN.md)
 - user data, access, secrets, prompts: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
-- which model does what: [docs/models.md](docs/models.md); dictionaries: [data/README.md](data/README.md)
+- which model does what: [docs/models.md](docs/models.md); how it is measured: [docs/evals.md](docs/evals.md); dictionaries: [data/README.md](data/README.md)
 - features in detail, all variables: [README.md](README.md)
 
 ## Set up and check

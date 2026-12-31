@@ -55,18 +55,8 @@ What came out of it:
 
 ## The text check on its own
 
-`scripts/evaluate_check.py` counts how well a model checks a text: how many mistakes it finds (recall), how many of its
-corrections are to the point (precision), how long it takes and what it costs. It takes models of Claude and open ones
-from Nebius Token Factory, with a different amount of thinking, and several instructions at once. On GitHub: Actions →
-«Evaluate texts and translations» → «Run workflow». It needs the secret `ANTHROPIC_API_KEY`
-for Claude and `NEBIUS_API_KEY` for the open models, which cost more to run.
-
-- `scripts/check_texts.py`: 10 whole texts with 54 mistakes and 6 without any. Sentences with one mistake each
-  (`compare_examples.py`) did not show that the bot stopped after three corrections.
-- `scripts/check_prompts/`: drafts of the instruction. The bot does not read them; the one that wins goes into
-  `CHECK_SYSTEM` with a new version.
-- The texts were written by Claude and have not been read by a native speaker. The program does not see whether an
-  explanation is right.
+How it is counted and how to run it: [evals.md](evals.md). 10 whole texts with 54 mistakes and 6 without any: sentences with
+one mistake each (`compare_examples.py`) did not show that the bot stopped after three corrections.
 
 Haiku 5.5, 29.12.2026. The first three lines are the first set of 45 mistakes, once; the last two are the set as it is
 now, twice.
@@ -106,24 +96,8 @@ the API for Haiku.
 
 ## The translations on their own
 
-`scripts/evaluate_translation.py` counts how many of 60 translations are right (`scripts/translation_examples.py`), 30
-from Ukrainian and 30 into it: rare words, look-alikes with another meaning, government, set phrases, numbers and time,
-negation, surzhyk, a few sentences at once. On GitHub: Actions → «Evaluate texts and translations» → «Run workflow» →
-texts: `translations`.
-
-- When: before the translation gets another model or another instruction, twice, with the old one and with the new one.
-  Without a change the numbers stay about the same, so there is no need to run it every week. A changed instruction is
-  tried on its branch: choose the branch in «Run workflow».
-- The texts go as in the bot: to the stronger model, and to the usual one if it does not answer. The table names who
-  answered, so a stronger model that fails and is replaced by the usual one does not go unnoticed.
-- Why a new set: the usual model had 19 or 20 of the 20 old phrases right, and 6 of the 12 old words are in the
-  dictionary, so the bot never asks a model about them. The single words here are not in it, and a test keeps it so.
-- Another model to translate with is named after «+»: `claude-haiku-5-5+claude-opus-5-6`. Opus costs twice as much as
-  Sonnet: something to measure against once in a while, not every time.
-- What it does not see: a mistake other than the one the example is about, a clumsy sentence, the answers of the
-  dictionary and of Wiktionary. The examples were written by Claude and have not been read by a native speaker.
-- A good translation counted as wrong is a mistake of the set: add its wording to the example.
-- A real mistake of the bot becomes an example in other words, never the text of a user.
+How it is counted and how to run it: [evals.md](evals.md). 60 new translations, because the usual model had 19 or 20 of the 20
+old phrases right, and 6 of the 12 old words are in the dictionary, so the bot never asks a model about them.
 
 30.12.2026, one run each, instruction auto-translate-v3:
 
