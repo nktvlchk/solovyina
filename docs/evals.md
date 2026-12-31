@@ -11,7 +11,7 @@ because of them, are in [models.md](models.md).
 | Journal, `/journal` | an admin's own translations | a model, then that admin | once a week | outside the bot's key |
 
 ```mermaid
-flowchart LR
+flowchart TD
     bot["The bot translates"] --> journal["/journal<br>opt-in, 30 days"]
     journal --> review["Weekly review<br>picks what looks wrong"]
     review --> owner{"A mistake?"}
