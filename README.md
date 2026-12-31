@@ -232,8 +232,9 @@ provider's variables, never in the repository.
 * MyMemory has an anonymous daily quota; when it is exhausted phrases fall back
   to the model (if configured) or fail with a clear message.
 * gTTS uses an unofficial Google endpoint and may stop working.
-* Model checks can miss mistakes or flag correct text. Quality has **not been
-  measured yet**; the feedback buttons exist to measure it.
+* Model checks can miss mistakes or flag correct text. The quality is measured on
+  made-up examples ([docs/evals.md](docs/evals.md)), not yet by a native speaker or on
+  what users really send; the feedback buttons are for the latter.
 * Wiktionary coverage of Ukrainian is partial.
 
 ## Data sources and licenses
@@ -265,6 +266,9 @@ python scripts/chat.py /start                 # talk to the whole bot in the ter
 ```
 
 Principles of the project: [product](docs/PRODUCT.md), [design](docs/DESIGN.md), [threat model](docs/THREAT_MODEL.md).
+
+How good the answers of the models are is measured separately: [how the bot is evaluated](docs/evals.md),
+[the results](docs/models.md).
 
 CI runs all of the above on every pull request
 ([.github/workflows/ci.yml](.github/workflows/ci.yml)), plus gitleaks.
